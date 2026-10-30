@@ -42,6 +42,36 @@ private let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
     #expect(right.minX - left.maxX == 12)
 }
 
+@Test func topEdgeMaximizes() {
+    let target = SnapGeometry.target(at: CGPoint(x: 500, y: 795), in: screen)
+    #expect(target == SnapTarget(layout: .full, zone: .maximize))
+}
+
+@Test func baseFramesMatchUnitRectsInCocoaSpace() {
+    // An offset screen, as on a secondary display.
+    let f = CGRect(x: 100, y: 50, width: 900, height: 600)
+    #expect(SnapZone.top.baseCocoaFrame(in: f) == CGRect(x: 100, y: 350, width: 900, height: 300))
+    #expect(SnapZone.bottom.baseCocoaFrame(in: f) == CGRect(x: 100, y: 50, width: 900, height: 300))
+    #expect(SnapZone.topRight.baseCocoaFrame(in: f) == CGRect(x: 550, y: 350, width: 450, height: 300))
+    #expect(SnapZone.maximize.baseCocoaFrame(in: f) == f)
+}
+
+@Test func thirdsTileTheScreenWithInnerGaps() {
+    let left = SnapZone.leftThird.cocoaFrame(in: screen, edge: 0, inner: 12)
+    let center = SnapZone.centerThird.cocoaFrame(in: screen, edge: 0, inner: 12)
+    let right = SnapZone.rightThird.cocoaFrame(in: screen, edge: 0, inner: 12)
+    #expect(left.minX == 0)
+    #expect(abs(center.minX - left.maxX - 12) < 0.001)
+    #expect(abs(right.minX - center.maxX - 12) < 0.001)
+    #expect(abs(right.maxX - 1000) < 0.001)
+}
+
+@Test func everyActionHasADistinctDefaultShortcut() {
+    let defaults = WindowAction.allCases.compactMap(\.shortcutName.initialShortcut)
+    #expect(defaults.count == WindowAction.allCases.count)
+    #expect(Set(defaults).count == defaults.count)
+}
+
 @Test func triggerScaleScalesBothHitAreas() {
     SnapGeometry.setTriggerScale(2)
     #expect(SnapGeometry.cornerSize == SnapGeometry.baseCornerSize * 2)

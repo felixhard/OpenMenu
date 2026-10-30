@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 import OpenMenuCore
+import Clipboard
+import KeyboardShortcuts
 
 /// First-launch onboarding: welcome, the Accessibility grant, and a wrap-up.
 /// Hosted in its own centered window by `OnboardingController`.
@@ -135,7 +137,7 @@ struct OnboardingView: View {
             Text("You're all set")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.white)
-            Text("OpenMenu lives in your menu bar. Press \u{2318}Tab to switch windows and \u{2318}\u{21E7}V for clipboard history.")
+            Text("OpenMenu lives in your menu bar. Press \u{2318}Tab to switch windows and \(clipboardShortcut) for clipboard history.")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.65))
                 .multilineTextAlignment(.center)
@@ -145,6 +147,10 @@ struct OnboardingView: View {
                 .buttonStyle(OnboardingPrimaryButtonStyle())
         }
         .padding(28)
+    }
+
+    private var clipboardShortcut: String {
+        KeyboardShortcuts.getShortcut(for: .clipboardHistory)?.description ?? "your shortcut"
     }
 
     // MARK: - Actions

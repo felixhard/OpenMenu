@@ -28,6 +28,9 @@ packages:
     path: Packages/Clipboard
   WindowManager:
     path: Packages/WindowManager
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: 3.1.0
 
 targets:
   OpenMenu:
@@ -53,3 +56,4 @@ targets:
       - package: SystemMonitor
       - package: Clipboard
       - package: WindowManager
+      - package: KeyboardShortcuts

@@ -1,8 +1,10 @@
 import AppKit
 import ApplicationServices
+import KeyboardShortcuts
 
-/// Drag-to-snap tiling manager. While a window is dragged into a corner (quadrant)
-/// or a side-middle (half), it shows a preview overlay and snaps on release.
+/// Tiling manager. While a window is dragged into a corner (quadrant), a side-middle
+/// (half) or the top edge (maximize), it shows a preview overlay and snaps on release.
+/// Global shortcuts (see `WindowAction`) tile the focused window directly.
 ///
 /// Driven on/off by the "Window Manager" toggle. Needs Accessibility (to read and
 /// move other apps' windows), which the app already requires.
@@ -20,12 +22,39 @@ public final class WindowManagerController {
     private var initialPosition: CGPoint?
     private var activeTarget: SnapTarget?
 
-    private init() {}
+    /// Each tiled window's frame from before it was tiled, for `WindowAction.restore`.
+    private var restoreFrames: [(window: AXUIElement, frame: CGRect)] = []
+    private static let maxRestoreFrames = 50
+
+    private init() {
+        // Only ever touched from the main thread (app launch and settings changes).
+        MainActor.assumeIsolated {
+            for action in WindowAction.allCases {
+                KeyboardShortcuts.onKeyDown(for: action.shortcutName) { [weak self] in
+                    self?.perform(action)
+                }
+            }
+            KeyboardShortcuts.disable(WindowAction.allCases.map(\.shortcutName))
+        }
+    }
+
+    /// Whether macOS's own drag-to-edge tiling is on, which fights with ours: both
+    /// react to the same drag. The default for both keys is on.
+    public static var isNativeTilingEnabled: Bool {
+        let domain = "com.apple.WindowManager" as CFString
+        return ["EnableTilingByEdgeDrag", "EnableTopTilingByEdgeDrag"].contains { key in
+            (CFPreferencesCopyAppValue(key as CFString, domain) as? Bool) ?? true
+        }
+    }
 
     public func setEnabled(_ on: Bool) {
         guard on != enabled else { return }
         enabled = on
         on ? startMonitoring() : stopMonitoring()
+        let names = WindowAction.allCases.map(\.shortcutName)
+        MainActor.assumeIsolated {
+            on ? KeyboardShortcuts.enable(names) : KeyboardShortcuts.disable(names)
+        }
     }
 
     private func startMonitoring() {
@@ -100,8 +129,51 @@ public final class WindowManagerController {
               let window = draggedWindow,
               let screen = screen(containing: NSEvent.mouseLocation) else { return }
 
-        let cocoa = target.zone.cocoaFrame(in: screen.visibleFrame)
+        // Record where the drag started: by now the window has followed the cursor.
+        if let initialPosition, let frame = AXWindow.frame(of: window) {
+            rememberFrame(CGRect(origin: initialPosition, size: frame.size), of: window)
+        }
+        apply(target.zone, to: window, on: screen)
+    }
+
+    // MARK: - Shortcuts
+
+    private func perform(_ action: WindowAction) {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let window = AXWindow.focusedWindow(pid: app.processIdentifier),
+              let frame = AXWindow.frame(of: window) else {
+            NSSound.beep()
+            return
+        }
+        guard let zone = action.zone else {
+            restore(window)
+            return
+        }
+        let center = AXWindow.axRect(fromCocoa: frame)
+        let screen = screen(containing: CGPoint(x: center.midX, y: center.midY))
+        guard let screen else { return }
+        rememberFrame(frame, of: window)
+        apply(zone, to: window, on: screen)
+    }
+
+    private func apply(_ zone: SnapZone, to window: AXUIElement, on screen: NSScreen) {
+        let cocoa = zone.cocoaFrame(in: screen.visibleFrame)
         AXWindow.setFrame(window, axRect: AXWindow.axRect(fromCocoa: cocoa))
+    }
+
+    /// Keeps the first frame only, so tiling twice still restores the original.
+    private func rememberFrame(_ frame: CGRect, of window: AXUIElement) {
+        guard !restoreFrames.contains(where: { CFEqual($0.window, window) }) else { return }
+        restoreFrames.append((window, frame))
+        if restoreFrames.count > Self.maxRestoreFrames { restoreFrames.removeFirst() }
+    }
+
+    private func restore(_ window: AXUIElement) {
+        guard let index = restoreFrames.firstIndex(where: { CFEqual($0.window, window) }) else {
+            NSSound.beep()
+            return
+        }
+        AXWindow.setFrame(window, axRect: restoreFrames.remove(at: index).frame)
     }
 
     private func resetGesture() {

@@ -15,6 +15,7 @@ OpenMenu.xcodeproj/
 .swiftpm/
 Packages/*/.build/
 Packages/*/.swiftpm/
+Packages/*/Package.resolved
 
 # macOS
 .DS_Store

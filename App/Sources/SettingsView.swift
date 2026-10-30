@@ -3,6 +3,7 @@ import WindowManager
 import WindowSwitcher
 import Clipboard
 import OpenMenuCore
+import KeyboardShortcuts
 
 /// The Settings window: native grouped-form tabs (the glass aesthetic stays
 /// exclusive to the menu bar panel and switcher).
@@ -48,16 +49,29 @@ private struct GeneralSettingsView: View {
 
 private struct WindowManagerSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
+    @State private var nativeTilingEnabled = WindowManagerController.isNativeTilingEnabled
 
     var body: some View {
         Form {
             Section {
-                Toggle("Snap windows dragged to screen edges and corners",
-                       isOn: $settings.windowManager)
+                Toggle("Enable window snapping and shortcuts", isOn: $settings.windowManager)
+                if settings.windowManager && nativeTilingEnabled {
+                    LabeledContent {
+                        Button("Open Settings", action: openDesktopSettings)
+                    } label: {
+                        Label("macOS tiling is also on", systemImage: "exclamationmark.triangle.fill")
+                        Text("Both react to the same drag. Turn off the \"Drag windows to…\" options under Windows in Desktop & Dock.")
+                    }
+                }
             }
             Section {
                 paddingSlider("Padding between tiles", value: $settings.tileInnerGap)
                 TilePreview(innerGap: settings.tileInnerGap)
+            }
+            Section("Shortcuts") {
+                ForEach(WindowAction.allCases, id: \.self) { action in
+                    KeyboardShortcuts.Recorder(action.title, name: action.shortcutName)
+                }
             }
             Section {
                 DisclosureGroup("Advanced") {
@@ -81,6 +95,15 @@ private struct WindowManagerSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // Pick up the change when the user comes back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            nativeTilingEnabled = WindowManagerController.isNativeTilingEnabled
+        }
+    }
+
+    private func openDesktopSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func paddingSlider(_ title: String, value: Binding<Double>) -> some View {
@@ -228,7 +251,7 @@ private struct ClipboardSettingsView: View {
             }
             excludedAppsSection
             Section {
-                LabeledContent("Shortcut", value: "⌘ ⇧ V")
+                KeyboardShortcuts.Recorder("Shortcut", name: .clipboardHistory)
                 Button("Clear History…", role: .destructive) {
                     showingClearConfirmation = true
                 }

@@ -1,15 +1,20 @@
 import AppKit
 import SwiftUI
 import Carbon.HIToolbox
+import KeyboardShortcuts
+
+public extension KeyboardShortcuts.Name {
+    /// ⌃⌘V by default. Not ⌘⇧V, which many apps use for paste and match style.
+    static let clipboardHistory = Self("clipboardHistory", initial: .init(.v, modifiers: [.control, .command]))
+}
 
 /// Orchestrates clipboard history: owns the store, the pasteboard monitor, the
-/// global hotkey (⌘⇧V), and the history panel. Driven on/off by the menu toggle.
+/// global hotkey, and the history panel. Driven on/off by the menu toggle.
 public final class ClipboardController {
     public static let shared = ClipboardController()
     public let store = ClipboardStore()
 
     private let monitor = ClipboardMonitor()
-    private let hotKey = GlobalHotKey()
     private var panel: ClipboardPanel?
     private var hosting: NSHostingController<ClipboardView>?
     private var previousApp: NSRunningApplication?
@@ -23,6 +28,11 @@ public final class ClipboardController {
 
     private init() {
         monitor.onAccessDeniedChange = { [weak self] in self?.store.isAccessDenied = $0 }
+        // Only ever touched from the main thread (app launch and settings changes).
+        MainActor.assumeIsolated {
+            KeyboardShortcuts.onKeyDown(for: .clipboardHistory) { [weak self] in self?.togglePanel() }
+            KeyboardShortcuts.disable(.clipboardHistory)
+        }
     }
 
     /// Enables/disables capture and the hotkey (bound to the "Clipboard History" toggle).
@@ -34,11 +44,10 @@ public final class ClipboardController {
             monitor.onImage = { [weak self] in self?.store.addImage($0, app: $1) }
             monitor.onFiles = { [weak self] in self?.store.addFiles($0, app: $1) }
             monitor.start()
-            hotKey.onFire = { [weak self] in self?.togglePanel() }
-            hotKey.register(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(cmdKey | shiftKey))
+            MainActor.assumeIsolated { KeyboardShortcuts.enable(.clipboardHistory) }
         } else {
             monitor.stop()
-            hotKey.unregister()
+            MainActor.assumeIsolated { KeyboardShortcuts.disable(.clipboardHistory) }
             hidePanel()
         }
     }

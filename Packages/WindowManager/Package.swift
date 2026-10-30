@@ -9,11 +9,12 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../OpenMenuCore"),
+        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", exact: "3.1.0"),
     ],
     targets: [
         .target(
             name: "WindowManager",
-            dependencies: ["OpenMenuCore"],
+            dependencies: ["OpenMenuCore", "KeyboardShortcuts"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

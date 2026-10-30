@@ -4,11 +4,13 @@ import CoreGraphics
 public enum SnapLayout: Equatable {
     case twoTile   // left / right halves
     case fourTile  // 2×2 quadrants
+    case full      // the whole screen
 
     var zones: [SnapZone] {
         switch self {
         case .twoTile:  return [.left, .right]
         case .fourTile: return [.topLeft, .topRight, .bottomLeft, .bottomRight]
+        case .full:     return [.maximize]
         }
     }
 }
@@ -16,7 +18,10 @@ public enum SnapLayout: Equatable {
 /// A single target tile.
 public enum SnapZone: Hashable {
     case left, right
+    case top, bottom
     case topLeft, topRight, bottomLeft, bottomRight
+    case leftThird, centerThird, rightThird
+    case maximize
 
     /// Drawing rect in unit space, top-left origin (y down) - for the overlay.
     var unitRect: CGRect {
@@ -27,21 +32,22 @@ public enum SnapZone: Hashable {
         case .topRight:    return CGRect(x: 0.5, y: 0,   width: 0.5, height: 0.5)
         case .bottomLeft:  return CGRect(x: 0,   y: 0.5, width: 0.5, height: 0.5)
         case .bottomRight: return CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+        case .top:         return CGRect(x: 0,   y: 0,   width: 1,   height: 0.5)
+        case .bottom:      return CGRect(x: 0,   y: 0.5, width: 1,   height: 0.5)
+        case .leftThird:   return CGRect(x: 0,       y: 0, width: 1.0 / 3, height: 1)
+        case .centerThird: return CGRect(x: 1.0 / 3, y: 0, width: 1.0 / 3, height: 1)
+        case .rightThird:  return CGRect(x: 2.0 / 3, y: 0, width: 1.0 / 3, height: 1)
+        case .maximize:    return CGRect(x: 0,   y: 0,   width: 1,   height: 1)
         }
     }
 
     /// The tile's full rect (no gap) in Cocoa screen coordinates (bottom-left origin).
     func baseCocoaFrame(in f: CGRect) -> CGRect {
-        let halfW = f.width / 2
-        let halfH = f.height / 2
-        switch self {
-        case .left:        return CGRect(x: f.minX, y: f.minY, width: halfW, height: f.height)
-        case .right:       return CGRect(x: f.midX, y: f.minY, width: halfW, height: f.height)
-        case .topLeft:     return CGRect(x: f.minX, y: f.midY, width: halfW, height: halfH)
-        case .topRight:    return CGRect(x: f.midX, y: f.midY, width: halfW, height: halfH)
-        case .bottomLeft:  return CGRect(x: f.minX, y: f.minY, width: halfW, height: halfH)
-        case .bottomRight: return CGRect(x: f.midX, y: f.minY, width: halfW, height: halfH)
-        }
+        let unit = unitRect
+        return CGRect(x: f.minX + unit.minX * f.width,
+                      y: f.maxY - unit.maxY * f.height,
+                      width: unit.width * f.width,
+                      height: unit.height * f.height)
     }
 
     /// Target window frame in Cocoa screen coordinates, inset by the snap gaps so
@@ -59,7 +65,8 @@ public struct SnapTarget: Equatable {
     public let zone: SnapZone
 }
 
-/// Maps a cursor location to a snap target: corners → quadrants, side-middles → halves.
+/// Maps a cursor location to a snap target: corners → quadrants, side-middles → halves,
+/// top edge → the whole screen.
 public enum SnapGeometry {
     /// Unscaled distance from a corner (along both axes) that counts as "in the corner".
     public static let baseCornerSize: CGFloat = 100
@@ -115,6 +122,9 @@ public enum SnapGeometry {
         // Left/right edge middles → halves.
         if mouse.x <= f.minX + edgeSize { return SnapTarget(layout: .twoTile, zone: .left) }
         if mouse.x >= f.maxX - edgeSize { return SnapTarget(layout: .twoTile, zone: .right) }
+
+        // Top edge → maximize.
+        if mouse.y >= f.maxY - edgeSize { return SnapTarget(layout: .full, zone: .maximize) }
 
         return nil
     }

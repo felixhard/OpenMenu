@@ -21,6 +21,17 @@ enum AXWindow {
         return point
     }
 
+    /// The window's frame in Accessibility coordinates (top-left origin).
+    static func frame(of window: AXUIElement) -> CGRect? {
+        var ref: CFTypeRef?
+        guard let origin = position(of: window),
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &ref) == .success,
+              let value = ref else { return nil }
+        var size = CGSize.zero
+        guard AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
     /// Moves/resizes a window. `axRect` is in Accessibility coordinates (top-left origin).
     static func setFrame(_ window: AXUIElement, axRect: CGRect) {
         var origin = axRect.origin
@@ -38,7 +49,8 @@ enum AXWindow {
     }
 
     /// Converts a Cocoa rect (bottom-left origin) to Accessibility coordinates
-    /// (top-left origin, measured from the top of the primary display).
+    /// (top-left origin, measured from the top of the primary display). Flipping
+    /// is its own inverse, so this also converts back.
     static func axRect(fromCocoa cocoa: CGRect) -> CGRect {
         let primaryHeight = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
