@@ -164,6 +164,7 @@ private struct SwitcherSettingsView: View {
                 Picker("Shortcut", selection: $settings.switcherModifier) {
                     Text("⌘ Tab").tag(WindowSwitcherController.HotKeyModifier.command)
                     Text("⌥ Tab").tag(WindowSwitcherController.HotKeyModifier.option)
+                    Text("Off").tag(WindowSwitcherController.HotKeyModifier.off)
                 }
                 .pickerStyle(.segmented)
                 Text(shortcutCaption)
@@ -173,6 +174,7 @@ private struct SwitcherSettingsView: View {
             Section {
                 Toggle("Show window titles", isOn: $settings.switcherShowsTitles)
             }
+            .disabled(settings.switcherModifier == .off)
         }
         .formStyle(.grouped)
     }
@@ -185,6 +187,8 @@ private struct SwitcherSettingsView: View {
         case .option:
             return "⌥ Tab leaves the system ⌘ Tab switcher untouched. Hold ⌥ and tap Tab "
                  + "to cycle (⇧ goes backwards); release ⌥ to switch, Esc to cancel."
+        case .off:
+            return "The window switcher is off, and macOS handles ⌘ Tab as usual."
         }
     }
 }

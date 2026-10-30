@@ -6,13 +6,20 @@ import Foundation
 ///
 /// Requires Accessibility permission; `install()` returns `false` if the tap
 /// can't be created (the usual cause being a missing grant).
+///
+/// Every key press on the system waits for this tap's callback, so it runs on its
+/// own thread: a busy main thread must never be able to delay the user's typing.
+/// `onEvent` and `onReenabled` are therefore called off the main thread.
 public final class HotKeyTap {
 
     /// Returns `true` to swallow the event (stop it reaching other apps).
     public var onEvent: ((CGEventType, Int64, CGEventFlags) -> Bool)?
+    /// Called after the system disabled the tap and it was re-enabled. Events may
+    /// have been missed in between.
+    public var onReenabled: (() -> Void)?
 
     private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
+    private var runLoop: CFRunLoop?
 
     public init() {}
 
@@ -41,12 +48,20 @@ public final class HotKeyTap {
             return false
         }
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-
         self.eventTap = tap
-        self.runLoopSource = source
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread { [weak self] in
+            self?.runLoop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "OpenMenu.HotKeyTap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
         return true
     }
 
@@ -54,11 +69,9 @@ public final class HotKeyTap {
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
+        if let runLoop { CFRunLoopStop(runLoop) }
         eventTap = nil
-        runLoopSource = nil
+        runLoop = nil
     }
 
     public var isInstalled: Bool { eventTap != nil }
@@ -67,6 +80,7 @@ public final class HotKeyTap {
         // The system disables a tap that takes too long; re-enable and pass through.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
+            onReenabled?()
             return Unmanaged.passUnretained(event)
         }
 

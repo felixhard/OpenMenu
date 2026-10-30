@@ -1,22 +1,27 @@
 import AppKit
 import SwiftUI
 import OpenMenuCore
+import os
 
 /// Orchestrates the window switcher: owns the hotkey tap and the floating panel,
 /// runs the press/cycle/release state machine, and activates the chosen window.
 ///
-/// All mutation happens on the main run loop (the event tap's run-loop source is
-/// attached to the main run loop), so it is safe to drive SwiftUI directly.
+/// The tap runs on its own thread and only decides what to do with each key (see
+/// `SwitcherKeyHandler`); the resulting actions hop to the main queue in order, so
+/// all published state still changes on the main thread. Listing and activating
+/// windows talks to other apps and can block, so it never runs on the main thread.
 public final class WindowSwitcherController: ObservableObject {
 
     /// The modifier held with Tab to invoke the switcher.
     public enum HotKeyModifier: String, CaseIterable {
-        case command, option
+        case command, option, off
 
-        var flag: CGEventFlags {
+        /// The flag that must be held with Tab; `nil` when the switcher is off.
+        var flag: CGEventFlags? {
             switch self {
             case .command: return .maskCommand
             case .option:  return .maskAlternate
+            case .off:     return nil
             }
         }
     }
@@ -26,18 +31,27 @@ public final class WindowSwitcherController: ObservableObject {
     @Published public private(set) var isActive: Bool = false
 
     /// Which modifier triggers the switcher (⌘ replaces the system switcher).
-    public var hotKeyModifier: HotKeyModifier = .command
+    public var hotKeyModifier: HotKeyModifier = .command {
+        didSet {
+            keyHandler.withLock { $0.modifier = hotKeyModifier.flag }
+            if hotKeyModifier == .off && isActive { cancel() }
+        }
+    }
     /// Whether rows show the window title beneath the app name.
     @Published public var showsWindowTitles: Bool = true
 
     private let tap = HotKeyTap()
+    private let keyHandler = OSAllocatedUnfairLock(initialState: SwitcherKeyHandler())
+    private let enumerationQueue = DispatchQueue(label: "com.openmenu.switcher", qos: .userInteractive)
+    /// Identifies the current session, so a slow listing can't touch a later one.
+    private var session = 0
+    private var isLoading = false
+    /// Tab presses and the release that arrived while the list was still loading.
+    private var pendingSteps = 0
+    private var pendingCommit = false
     private var panel: SwitcherPanel?
     private var hosting: NSHostingController<SwitcherView>?
     private var accessibilityTimer: Timer?
-
-    // Carbon virtual key codes.
-    private let tabKey: Int64 = 48
-    private let escapeKey: Int64 = 53
 
     public init() {}
 
@@ -46,8 +60,21 @@ public final class WindowSwitcherController: ObservableObject {
     /// Pass `promptForAccessibilityIfNeeded: false` when something else (the
     /// onboarding flow) owns the permission prompt; polling still runs.
     public func start(promptForAccessibilityIfNeeded: Bool = true) {
+        // Bound how long one unresponsive app can hold up an Accessibility call.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
         tap.onEvent = { [weak self] type, keyCode, flags in
-            self?.handle(type: type, keyCode: keyCode, flags: flags) ?? false
+            guard let self else { return false }
+            let (action, swallow) = self.keyHandler.withLock {
+                $0.handle(type: type, keyCode: keyCode, flags: flags)
+            }
+            if let action { DispatchQueue.main.async { self.perform(action) } }
+            return swallow
+        }
+        tap.onReenabled = { [weak self] in
+            guard let self else { return }
+            let held = CGEventSource.flagsState(.combinedSessionState)
+            let action = self.keyHandler.withLock { $0.tapReenabled(flags: held) }
+            if let action { DispatchQueue.main.async { self.perform(action) } }
         }
         if !installTapIfPossible() {
             // Not trusted yet: prompt once, then poll so the shortcut activates
@@ -76,54 +103,77 @@ public final class WindowSwitcherController: ObservableObject {
 
     // MARK: - Event handling
 
-    private func handle(type: CGEventType, keyCode: Int64, flags: CGEventFlags) -> Bool {
-        let modifier = flags.contains(hotKeyModifier.flag)
-        let shift = flags.contains(.maskShift)
-
-        switch type {
-        case .keyDown where keyCode == tabKey && modifier:
+    private func perform(_ action: SwitcherKeyHandler.Action) {
+        switch action {
+        case .advance(let delta):
             if !isActive { begin() }
-            advance(by: shift ? -1 : 1)
-            return true // swallow Tab so the system switcher never appears
-
-        case .keyDown where keyCode == escapeKey && isActive:
-            cancel()
-            return true
-
-        case .flagsChanged where isActive && !modifier:
+            advance(by: delta)
+        case .commit:
             commit()
-            return false
-
-        default:
-            return false
+        case .cancel:
+            cancel()
         }
     }
 
     // MARK: - State machine
 
     private func begin() {
-        windows = WindowEnumerator.currentWindows()
+        session += 1
+        let current = session
+        windows = []
         selectedIndex = 0
+        pendingSteps = 0
+        pendingCommit = false
+        isLoading = true
         isActive = true
-        showPanel()
+        enumerationQueue.async { [weak self] in
+            let result = WindowEnumerator.currentWindows()
+            DispatchQueue.main.async { self?.finishLoading(result, session: current) }
+        }
+    }
+
+    private func finishLoading(_ result: [WindowInfo], session finished: Int) {
+        guard finished == session, isActive else { return }
+        isLoading = false
+        windows = result
+        let steps = pendingSteps
+        pendingSteps = 0
+        advance(by: steps)
+        if pendingCommit {
+            // A quick tap-and-release: switch without ever flashing the panel.
+            commit()
+        } else {
+            showPanel()
+        }
     }
 
     private func advance(by delta: Int) {
+        if isLoading {
+            pendingSteps += delta
+            return
+        }
         guard !windows.isEmpty else { return }
         let count = windows.count
         selectedIndex = ((selectedIndex + delta) % count + count) % count
     }
 
     private func commit() {
+        if isLoading {
+            pendingCommit = true
+            return
+        }
         defer {
             hidePanel()
             isActive = false
         }
         guard windows.indices.contains(selectedIndex) else { return }
-        WindowActivator.activate(windows[selectedIndex])
+        let window = windows[selectedIndex]
+        enumerationQueue.async { WindowActivator.activate(window) }
     }
 
     private func cancel() {
+        session += 1
+        isLoading = false
         hidePanel()
         isActive = false
     }
