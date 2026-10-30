@@ -42,6 +42,11 @@ public final class ProcessSampler: ObservableObject {
     private var previousCPUTime: [Int32: UInt64] = [:]   // pid -> accumulated cpu nanos
     private var previousSampleTime: Date?
     private let coreCount = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
+    private static let timebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
 
     // Per-process network throughput, sampled out-of-band via `nettop` (deltas of
     // its cumulative byte counters). Populated one tick behind the CPU/memory scan.
@@ -136,7 +141,8 @@ public final class ProcessSampler: ObservableObject {
                                   networkBytes: netRateByPid[pid] ?? 0, children: [])
 
             groups[key, default: GroupAccumulator(name: display, bundleID: bundleID,
-                                                  bundlePath: bundlePath, isSystem: isSystem)]
+                                                  bundlePath: bundlePath, isSystem: isSystem,
+                                                  mainPID: bundlePath.flatMap { appPidByBundlePath[$0] })]
                 .add(leaf)
         }
 
@@ -211,6 +217,7 @@ public final class ProcessSampler: ObservableObject {
         let bundleID: String?
         let bundlePath: String?
         let isSystem: Bool
+        let mainPID: Int32?
         var cpu: Double = 0
         var memory: UInt64 = 0
         var network: UInt64 = 0
@@ -223,11 +230,15 @@ public final class ProcessSampler: ObservableObject {
             leaves.append(leaf)
         }
 
+        static let systemGroupID: Int32 = -1
+
         func row() -> ProcessRow {
             let sortedLeaves = leaves.sorted { $0.memoryBytes > $1.memoryBytes }
             // Single-process groups collapse to a plain row (no disclosure / children).
             let children = sortedLeaves.count > 1 ? sortedLeaves : []
-            let id = sortedLeaves.first?.id ?? 0
+            // The id must survive re-sampling, or the row's expanded and hover state
+            // is lost: leaves re-sort by memory, so never derive it from their order.
+            let id = isSystem ? Self.systemGroupID : (mainPID ?? leaves.map(\.id).min() ?? 0)
             return ProcessRow(id: id, name: name, bundleIdentifier: bundleID,
                               bundlePath: bundlePath, isSystemGroup: isSystem,
                               cpu: cpu, memoryBytes: memory, networkBytes: network, children: children)
@@ -276,7 +287,15 @@ public final class ProcessSampler: ObservableObject {
         let size = Int32(MemoryLayout<proc_taskinfo>.size)
         let result = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size)
         guard result == size else { return nil }
-        return (info.pti_resident_size, info.pti_total_user + info.pti_total_system)
+        let ticks = info.pti_total_user + info.pti_total_system
+        return (info.pti_resident_size, nanoseconds(fromMachTicks: ticks, timebase: timebase))
+    }
+
+    /// `proc_taskinfo` CPU times are Mach absolute-time ticks, not nanoseconds. The
+    /// two only coincide on Intel; Apple Silicon ticks at 24 MHz (timebase 125/3).
+    static func nanoseconds(fromMachTicks ticks: UInt64, timebase: mach_timebase_info_data_t) -> UInt64 {
+        guard timebase.denom > 0 else { return ticks }
+        return UInt64(Double(ticks) * Double(timebase.numer) / Double(timebase.denom))
     }
 
     private static func executablePath(_ pid: Int32) -> String? {

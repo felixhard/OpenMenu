@@ -12,5 +12,10 @@ let package = Package(
             name: "SystemMonitor",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "SystemMonitorTests",
+            dependencies: ["SystemMonitor"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

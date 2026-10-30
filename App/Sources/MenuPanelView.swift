@@ -3,7 +3,7 @@ import SystemMonitor
 import OpenMenuCore
 
 /// The menu bar drop-down: one glass card - tick-mark instrument dials for
-/// CPU/MEM/DISK, icon toggle rows, a brightness slider, and a footer.
+/// CPU/MEM/DISK, icon toggle rows, and a footer.
 ///
 /// Layout rule: every label starts at the same leading inset and every control
 /// ends at the same trailing inset, so the rows form clean left/right columns.

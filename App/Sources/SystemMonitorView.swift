@@ -18,6 +18,11 @@ struct SystemMonitorView: View {
     @State private var expanded: Set<Int32> = []
     @State private var hoveredRow: Int32?
     @State private var confirmClean = false
+    /// Row order held while the pointer is over the list, so a row can't slide under
+    /// the cursor between hovering its Quit button and clicking it.
+    @State private var frozenOrder: [Int32]?
+    /// The row whose Quit button was clicked once and is awaiting the second click.
+    @State private var armedQuitRow: Int32?
 
     private enum Metric {
         static let width: CGFloat = 300
@@ -49,6 +54,8 @@ struct SystemMonitorView: View {
         .environment(\.colorScheme, .dark)
         .onChange(of: tab) { _, newTab in
             confirmClean = false
+            frozenOrder = nil
+            armedQuitRow = nil
             // Lazily scan the first time the user lands on the Disk tab.
             if newTab == .disk && cleaner.lastScan == nil { cleaner.scan() }
         }
@@ -150,9 +157,21 @@ struct SystemMonitorView: View {
         .frame(maxHeight: .infinity)
         .background(GlassCard(cornerRadius: Metric.cardRadius))
         .clipShape(RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous))
+        .onHover { hovering in
+            frozenOrder = hovering ? sortedRows.map(\.id) : nil
+        }
     }
 
     private var displayedRows: [ProcessRow] {
+        guard let frozenOrder else { return sortedRows }
+        let position = Dictionary(uniqueKeysWithValues: frozenOrder.enumerated().map { ($1, $0) })
+        // Rows that appeared after the freeze go last, so nothing shifts down.
+        return sortedRows.sorted {
+            (position[$0.id] ?? .max, $0.id) < (position[$1.id] ?? .max, $1.id)
+        }
+    }
+
+    private var sortedRows: [ProcessRow] {
         let rows = search.isEmpty
             ? processes.rows
             : processes.rows.filter { $0.name.localizedCaseInsensitiveContains(search) }
@@ -199,7 +218,8 @@ struct SystemMonitorView: View {
             Spacer(minLength: 8)
 
             // On hover, an app row's value swaps for a force-quit button.
-            if hoveredRow == row.id && !row.isSystemGroup {
+            if hoveredRow == row.id && !row.isSystemGroup
+                && row.bundleIdentifier != Bundle.main.bundleIdentifier {
                 quitButton(row)
             } else {
                 Text(valueText(for: row))
@@ -214,6 +234,7 @@ struct SystemMonitorView: View {
         .onHover { hovering in
             if hovering { hoveredRow = row.id }
             else if hoveredRow == row.id { hoveredRow = nil }
+            if armedQuitRow == row.id { armedQuitRow = nil }
         }
         .onTapGesture {
             guard row.childCount > 0 else { return }
@@ -224,21 +245,28 @@ struct SystemMonitorView: View {
         }
     }
 
+    /// Force quit loses unsaved work, so it takes two clicks: Quit, then Force Quit.
     private func quitButton(_ row: ProcessRow) -> some View {
-        Button {
-            processes.forceQuit(row)
-            hoveredRow = nil
+        let armed = armedQuitRow == row.id
+        return Button {
+            if armed {
+                processes.forceQuit(row)
+                armedQuitRow = nil
+                hoveredRow = nil
+            } else {
+                armedQuitRow = row.id
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
-                Text("Quit")
+                Text(armed ? "Force Quit" : "Quit")
                     .font(.system(size: 12, weight: .medium))
             }
-            .foregroundStyle(Color(red: 0.98, green: 0.45, blue: 0.45))
+            .foregroundStyle(armed ? Color.white : Color(red: 0.98, green: 0.45, blue: 0.45))
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color(red: 0.98, green: 0.32, blue: 0.32).opacity(0.16)))
+            .background(Capsule().fill(Color(red: 0.98, green: 0.32, blue: 0.32).opacity(armed ? 0.9 : 0.16)))
         }
         .buttonStyle(.plain)
         .help("Force quit \(row.name)")
@@ -388,7 +416,7 @@ struct SystemMonitorView: View {
                 Text(category.name)
                     .font(.system(size: 13))
                     .foregroundStyle(.white)
-                Text(cleaner.isScanning ? "Scanning…" : "\(category.fileCount) items")
+                Text(categoryDetail(category))
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.45))
             }
@@ -405,6 +433,15 @@ struct SystemMonitorView: View {
         .padding(.vertical, 9)
         .contentShape(Rectangle())
         .onTapGesture { cleaner.toggle(category.id) }
+        .help(category.roots.map(\.path).joined(separator: "\n"))
+    }
+
+    private func categoryDetail(_ category: CleanupCategory) -> String {
+        if cleaner.isScanning { return "Scanning…" }
+        if category.accessDenied { return "Needs Full Disk Access" }
+        return category.deletesPermanently
+            ? "\(category.fileCount) items, emptied permanently"
+            : "\(category.fileCount) items"
     }
 
     @ViewBuilder private var cleanButton: some View {
@@ -422,7 +459,9 @@ struct SystemMonitorView: View {
                 }
                 .buttonStyle(.plain)
                 Button(action: { confirmClean = false; cleaner.cleanSelected { _ in } }) {
-                    Text("Delete \(sizeText(cleaner.totalSelectedBytes))")
+                    Text(cleaner.selectionDeletesPermanently
+                         ? "Remove \(sizeText(cleaner.totalSelectedBytes))"
+                         : "Trash \(sizeText(cleaner.totalSelectedBytes))")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -456,7 +495,7 @@ struct SystemMonitorView: View {
     private var cleanButtonLabel: String {
         if cleaner.isScanning { return "Calculating…" }
         let total = cleaner.totalSelectedBytes
-        return total > 0 ? "Clean Up \(sizeText(total)) permanently" : "Nothing to clean"
+        return total > 0 ? "Clean Up \(sizeText(total))" : "Nothing to clean"
     }
 
     private var lastScanText: String {
@@ -484,7 +523,7 @@ private struct MonitorGraph: View {
 
     var body: some View {
         // Scale so the tallest bar reaches 75% of the height, leaving headroom and
-        // matching the reference design's axis labelling (peak / 0.75 at the top).
+        // with the axis labelled accordingly (peak / 0.75 at the top).
         let peak = samples.max() ?? 0
         let niceMax = max(peak / 0.75, 0.0001)
 
@@ -598,7 +637,7 @@ enum MonitorFormat {
         return number(bytes, frac: 0) + " B"
     }
 
-    /// Per-process throughput. Idle processes read "Zero KB" (matching the design);
+    /// Per-process throughput. Idle processes read "Zero KB";
     /// active ones show a localized rate like "24,5 KB/s".
     static func networkRate(_ bytesPerSec: UInt64) -> String {
         guard bytesPerSec > 0 else { return "Zero KB" }
