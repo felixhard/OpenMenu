@@ -1,20 +1,22 @@
 # OpenMenu - Planning & Research
 
-An open-source, native macOS menu bar app that replicates the feature set of
-[OneMenu](https://coffeebreak.software/one-menu/) by Coffee Break Software.
+An open-source, native macOS menu bar app that brings common utilities together in
+one place, with a feature scope inspired by apps like
+[OneMenu](https://coffeebreak.software/one-menu/).
 
-> Status: **Research + planning.** No code yet. Architecture and roadmap below.
+> Status: **Pre-release.** All core features work; see the roadmap for what's left.
+> The sections below are the original research and design notes, kept for reference.
 
 ---
 
-## 1. What we're cloning
+## 1. Scope
 
-OneMenu is a paid ($2/mo) all-in-one menu bar utility with ~10k daily users. It
-bundles several tools that each have a strong standalone open-source equivalent.
-Our goal is to build a single cohesive app that covers the same surface area,
-fully native (Swift), free, and open-source.
+All-in-one menu bar utilities bundle several tools that each have a strong
+standalone open-source equivalent. Our goal is a single cohesive app covering that
+kind of surface area, fully native (Swift), free, and open-source, with its own
+design.
 
-### Feature set (from OneMenu)
+### Feature survey (OneMenu, for comparison)
 
 | Feature | What it does | OneMenu tier |
 |---|---|---|
@@ -174,7 +176,7 @@ auto-updates (the same model as Rectangle, AltTab, Stats). A clear first-run
 **Phase 0 - Scaffold** ✅ *(done)*
 - XcodeGen project, agent app (`LSUIElement`), modular SPM packages, MIT license, Settings window.
 
-**Phase 0.5 - Menu bar panel** ✅ *(done - built against a local design reference; `Design/` is gitignored since it holds third-party screenshots)*
+**Phase 0.5 - Menu bar panel** ✅ *(done)*
 - Custom `NSStatusItem` + borderless transparent `NSPanel` hosting SwiftUI "glass" cards.
 - Live CPU/MEM/DISK ring gauges (real data via `SystemMonitor` package).
 - Feature toggles (Window Manager, Clipboard History, Keyboard Cleaning, Prevent Sleep - persisted),
@@ -182,24 +184,29 @@ auto-updates (the same model as Rectangle, AltTab, Stats). A clear first-run
 - `Prevent Sleep` is functional (ProcessInfo power assertion). *(An External Monitor Brightness
   slider shipped here but was removed 2026-07 - cut from scope; DDC/CI never landed.)*
 
-**Phase 1 - Window Switcher (first)** *(backend done; visual layer to be restyled to match the design language)*
-- ✅ CGEvent-tap hotkey, window enumeration, non-activating panel, ⌘-Tab cycling, AX activation.
-- ⏳ Restyle `SwitcherView` to the glass aesthetic, ScreenCaptureKit thumbnails, search, AX titles.
+**Phase 1 - Window Switcher (first)**
+- ✅ CGEvent-tap hotkey, window enumeration across Spaces, non-activating panel, ⌘-Tab cycling, AX activation, glass styling, AX titles.
+- ⏳ ScreenCaptureKit thumbnails, search, ⌘Q/⌘W on the selected window.
 
 **Phase 2 - Clipboard History**
-- Polling capture, storage, searchable panel, paste/plain-text paste, per-app rules, retention.
+- ✅ Polling capture, storage, searchable panel, paste, per-app exclusions, retention.
+- ⏳ Arrow-key navigation, pinning, deleting single items, plain-text paste, rich text.
 
 **Phase 3 - System Monitoring**
-- CPU/mem/disk/network reads, process tree, menu bar widgets, dashboard. (Temp/GPU/per-proc network = stretch.)
+- ✅ CPU/mem/disk/network reads, grouped processes, per-process network, dashboard.
+- ⏳ Separate command-line tools from "System", upload/download split. (Temp/GPU = stretch.)
 
 **Phase 4 - Disk Clean**
-- Conservative scanners, size-sorted large files, trash-based deletion with preview/confirmation.
+- ✅ Conservative scanners, trash-based removal with confirmation.
+- ⏳ Size-sorted large files.
 
 **Phase 5 - Window Manager (flagship, last)**
-- AX move/resize, presets, custom zones editor, drag-to-snap footprint, hotkeys + cycling, multi-display.
+- ✅ AX move/resize, drag-to-snap footprint, recordable hotkeys, restore.
+- ⏳ Custom zones editor, hotkey cycling, moving between displays.
 
 **Phase 6 - Polish & extras**
-- Monitor brightness, keyboard cleaning, optional iCloud sync, theming to match reference images.
+- ✅ Keyboard cleaning, permissions onboarding, CI.
+- ⏳ Permissions section in Settings, Liquid Glass on macOS 26+, Developer ID signing, notarization, DMG, Sparkle, optional iCloud sync.
 
 ---
 
@@ -210,9 +217,7 @@ auto-updates (the same model as Rectangle, AltTab, Stats). A clear first-run
 - **License:** MIT
 - **iCloud sync:** deferred (local-only first)
 
-### Still open
-- Reference images for the **Switcher UI** (user gathering) before building its visual layer.
-- Project generation: raw `.xcodeproj` vs XcodeGen/Tuist vs SPM-only (decide at scaffold).
+- **Project generation:** XcodeGen
 
 ---
 
@@ -220,7 +225,7 @@ auto-updates (the same model as Rectangle, AltTab, Stats). A clear first-run
 
 > Goal: turn the placeholder Settings window into a real Preferences window.
 > Native macOS look (grouped `Form`, like System Settings) - the glass aesthetic
-> stays exclusive to the menu bar panel and switcher, matching OneMenu.
+> stays exclusive to the menu bar panel and switcher.
 
 ### 8.1 Architecture
 

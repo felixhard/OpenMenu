@@ -28,6 +28,9 @@ Packages/*/Package.resolved
 *.dSYM.zip
 *.dSYM
 
+# Personal signing identity (see Config/Signing.xcconfig)
+Config/Signing.local.xcconfig
+
 # Local design references (third-party screenshots/mockups - never publish)
 Design/
 /2-tiles.png

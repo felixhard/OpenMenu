@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [OpenMenuCore, Clipboard, WindowManager, WindowSwitcher, SystemMonitor]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test ${{ matrix.package }}
+        run: swift test --package-path Packages/${{ matrix.package }}
+
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build app
+        run: xcodebuild -project OpenMenu.xcodeproj -scheme OpenMenu -configuration Debug build

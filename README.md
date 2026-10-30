@@ -14,17 +14,18 @@ apps like [OneMenu](https://coffeebreak.software/one-menu/).
   glass drop-down
 - **Window Switcher** - ⌘ Tab (or ⌥ Tab) across *all* windows, including
   minimized and off-Space ones
-- **Clipboard History** - ⌘ ⇧ V searchable history for text, images, and files;
-  honors password-manager concealed types, so secrets are never recorded
-- **Window Manager** - drag a window to a screen edge or corner to snap it to
-  halves or quadrants, with configurable padding between tiles
+- **Clipboard History** - ⌃ ⌘ V searchable history for text, images, and files;
+  honors password-manager concealed types, and any app can be excluded
+- **Window Manager** - drag a window to a screen edge or corner to snap it, or use
+  shortcuts for halves, quadrants, thirds, maximize, and restore, with configurable
+  padding between tiles
 - **System Monitor** - per-process CPU, memory, and network with an app-grouped
-  process list; disk usage with a built-in cache/junk cleaner
+  process list; disk usage with a cache/junk cleaner that moves items to the Trash
 - **Keyboard Cleaning** - block keyboard input while you wipe the keys
 - **Prevent Sleep** - one toggle to keep the Mac awake
 
-Settings (⌘ ,) cover launch-at-login, tile padding, switcher shortcut,
-clipboard retention, and more.
+Settings (⌘ ,) cover launch-at-login, tile padding, recordable shortcuts,
+clipboard retention and exclusions, and more.
 
 ## Requirements
 
@@ -46,19 +47,33 @@ open OpenMenu.xcodeproj      # then build & run in Xcode
 xcodebuild -project OpenMenu.xcodeproj -scheme OpenMenu -configuration Debug build
 ```
 
+No Apple Developer account is needed: builds are ad-hoc signed by default, which
+makes macOS ask for **Accessibility** again after each rebuild. To keep the grant,
+add your own identity as described in [`Config/Signing.xcconfig`](Config/Signing.xcconfig).
+
 On first launch you'll be asked to grant **Accessibility** (required for the
 window switcher and window manager).
+
+## Testing
+
+Each package has its own tests:
+
+```sh
+swift test --package-path Packages/WindowManager
+```
 
 ## Project layout
 
 ```
-App/                  app shell: status item, menu panel, preferences, monitor popup
+App/                  app shell: status item, menu panel, settings, monitor popup
 Packages/
   OpenMenuCore/       shared: permissions, glass styling, display utils
   WindowSwitcher/     ⌘ Tab switcher (event tap, enumeration, panel)
   WindowManager/      drag-to-snap tiling
   Clipboard/          history capture, store, panel
   SystemMonitor/      CPU / memory / disk / network sampling, disk cleaner
+Config/               signing defaults
+Assets/               source artwork
 project.yml           XcodeGen spec
 ```
 
