@@ -15,7 +15,7 @@ final class KeyboardCleaning {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var overlay: NSWindow?
+    private var overlays: [NSWindow] = []
     private(set) var isActive = false
 
     private init() {}
@@ -32,9 +32,13 @@ final class KeyboardCleaning {
             return
         }
 
+        // NX_SYSDEFINED carries the media keys (brightness, volume, play/pause), which
+        // never arrive as key events. `CGEventType` has no case for it.
+        let systemDefined: CGEventMask = 1 << 14
         let mask = (1 << CGEventType.keyDown.rawValue)
                  | (1 << CGEventType.keyUp.rawValue)
                  | (1 << CGEventType.flagsChanged.rawValue)
+                 | systemDefined
 
         // The callback swallows every keyboard event by returning nil. It captures
         // nothing, so it's usable as a C function pointer. If the system ever
@@ -67,8 +71,8 @@ final class KeyboardCleaning {
         if let source = runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         eventTap = nil
         runLoopSource = nil
-        overlay?.orderOut(nil)
-        overlay = nil
+        overlays.forEach { $0.orderOut(nil) }
+        overlays = []
         isActive = false
     }
 
@@ -76,10 +80,18 @@ final class KeyboardCleaning {
         if let onResume { onResume() } else { stop() }
     }
 
+    /// One window per display: a single window spanning them all gets clipped to one
+    /// display when "Displays have separate Spaces" is on (the default).
     private func showOverlay() {
-        let frame = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        overlays = NSScreen.screens.map(makeOverlay)
+        overlays.first?.makeKeyAndOrderFront(nil)
+        overlays.dropFirst().forEach { $0.orderFrontRegardless() }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func makeOverlay(on screen: NSScreen) -> NSWindow {
         let window = OverlayWindow(
-            contentRect: frame,
+            contentRect: screen.frame,
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -91,9 +103,8 @@ final class KeyboardCleaning {
         window.contentView = NSHostingView(rootView: KeyboardCleaningOverlay { [weak self] in
             self?.resumeFromOverlay()
         })
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        overlay = window
+        window.isReleasedWhenClosed = false
+        return window
     }
 }
 
