@@ -37,3 +37,20 @@ import AppKit
     #expect(!ClipboardMonitor.isSensitive(types: [.string, .rtf, .png]))
     #expect(!ClipboardMonitor.isSensitive(types: nil))
 }
+
+@Test func historyFilesAreOwnerOnly() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let store = ClipboardStore(directory: dir)
+    store.addText("secret", app: nil)
+    store.addImage(Data([0]), app: nil)
+
+    func mode(_ url: URL) throws -> Int {
+        try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as! Int
+    }
+    #expect(try mode(dir) == 0o700)
+    #expect(try mode(dir.appendingPathComponent("clipboard.json")) == 0o600)
+    let blob = try #require(store.imageBlobURL(for: store.items[0]))
+    #expect(try mode(blob) == 0o600)
+}

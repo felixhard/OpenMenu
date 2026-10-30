@@ -67,6 +67,14 @@ public enum Permissions {
         open(settingsPane: "Privacy_AllFiles")
     }
 
+    // MARK: Privacy & Security
+
+    /// Opens the top of Privacy & Security, for permissions with no stable deep link.
+    public static func openPrivacySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     // MARK: - Helpers
 
     private static func open(settingsPane pane: String) {

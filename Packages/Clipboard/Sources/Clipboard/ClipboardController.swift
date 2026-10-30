@@ -15,7 +15,15 @@ public final class ClipboardController {
     private var previousApp: NSRunningApplication?
     private var enabled = false
 
-    private init() {}
+    /// Bundle identifiers of apps whose copies are never recorded.
+    public var excludedBundleIDs: Set<String> {
+        get { monitor.excludedBundleIDs }
+        set { monitor.excludedBundleIDs = newValue }
+    }
+
+    private init() {
+        monitor.onAccessDeniedChange = { [weak self] in self?.store.isAccessDenied = $0 }
+    }
 
     /// Enables/disables capture and the hotkey (bound to the "Clipboard History" toggle).
     public func setEnabled(_ on: Bool) {

@@ -21,6 +21,7 @@ struct ClipboardView: View {
     var body: some View {
         VStack(spacing: 8) {
             searchField
+            if store.isAccessDenied { accessNotice }
             list
         }
         .padding(14)
@@ -46,6 +47,19 @@ struct ClipboardView: View {
         .background(cardBackground)
         .liquidGlassBorder(cornerRadius: 12, lineWidth: 1.5)
         .onAppear { searchFocused = true }
+    }
+
+    private var accessNotice: some View {
+        Button(action: Permissions.openPrivacySettings) {
+            Label("macOS is blocking clipboard access, so nothing new is being saved. Click to open Privacy & Security.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(cardBackground)
+        }
+        .buttonStyle(.plain)
     }
 
     private var list: some View {

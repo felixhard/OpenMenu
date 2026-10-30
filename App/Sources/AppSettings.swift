@@ -107,6 +107,22 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// Apps whose copies are never recorded, as bundle identifiers.
+    @Published var clipboardExcludedApps: [String] {
+        didSet {
+            defaults.set(clipboardExcludedApps, forKey: Key.clipboardExcludedApps.rawValue)
+            ClipboardController.shared.excludedBundleIDs = Set(clipboardExcludedApps)
+        }
+    }
+
+    /// Password managers that may not mark every copy as concealed.
+    private static let defaultClipboardExclusions = [
+        "com.apple.keychainaccess",
+        "com.apple.Passwords",
+        "com.1password.1password",
+        "com.bitwarden.desktop",
+    ]
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -126,11 +142,14 @@ final class AppSettings: ObservableObject {
         switcherShowsTitles = defaults.bool(forKey: Key.switcherShowsTitles.rawValue, default: true)
         clipboardMaxItems = defaults.integer(forKey: Key.clipboardMaxItems.rawValue, default: 200)
         clipboardRetentionHours = defaults.double(forKey: Key.clipboardRetentionHours.rawValue, default: 12)
+        clipboardExcludedApps = defaults.stringArray(forKey: Key.clipboardExcludedApps.rawValue)
+            ?? Self.defaultClipboardExclusions
     }
 
     /// Applies any side effects for the persisted state at launch.
     func applyInitialSideEffects() {
         PowerManager.shared.setPreventSleep(preventSleep)
+        ClipboardController.shared.excludedBundleIDs = Set(clipboardExcludedApps)
         ClipboardController.shared.setEnabled(clipboard)
         WindowManagerController.shared.setEnabled(windowManager)
 
@@ -150,7 +169,7 @@ final class AppSettings: ObservableObject {
         case windowManager, clipboard, keyboardCleaning, preventSleep
         case tileInnerGap, snapTriggerScale
         case switcherModifier, switcherShowsTitles
-        case clipboardMaxItems, clipboardRetentionHours
+        case clipboardMaxItems, clipboardRetentionHours, clipboardExcludedApps
     }
 
     private func persist(_ value: Bool, _ key: Key) { defaults.set(value, forKey: key.rawValue) }

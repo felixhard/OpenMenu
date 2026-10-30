@@ -2,6 +2,7 @@ import SwiftUI
 import WindowManager
 import WindowSwitcher
 import Clipboard
+import OpenMenuCore
 
 /// The Settings window: native grouped-form tabs (the glass aesthetic stays
 /// exclusive to the menu bar panel and switcher).
@@ -192,10 +193,21 @@ private struct SwitcherSettingsView: View {
 
 private struct ClipboardSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
+    @ObservedObject private var store = ClipboardController.shared.store
     @State private var showingClearConfirmation = false
 
     var body: some View {
         Form {
+            if store.isAccessDenied {
+                Section {
+                    LabeledContent {
+                        Button("Open Privacy & Security", action: Permissions.openPrivacySettings)
+                    } label: {
+                        Label("macOS is blocking clipboard access", systemImage: "exclamationmark.triangle.fill")
+                        Text("Nothing new is being saved until you allow OpenMenu to read the clipboard.")
+                    }
+                }
+            }
             Section {
                 Picker("History size", selection: $settings.clipboardMaxItems) {
                     ForEach([50, 200, 500, 1000], id: \.self) { count in
@@ -210,6 +222,7 @@ private struct ClipboardSettingsView: View {
                     Text("Forever").tag(0.0)
                 }
             }
+            excludedAppsSection
             Section {
                 LabeledContent("Shortcut", value: "⌘ ⇧ V")
                 Button("Clear History…", role: .destructive) {
@@ -226,6 +239,44 @@ private struct ClipboardSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var excludedAppsSection: some View {
+        Section {
+            ForEach(settings.clipboardExcludedApps, id: \.self) { bundleID in
+                HStack {
+                    Text(Self.displayName(for: bundleID))
+                    Spacer()
+                    Button("Remove", systemImage: "minus.circle") {
+                        settings.clipboardExcludedApps.removeAll { $0 == bundleID }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+            Button("Add App…", action: addExcludedApp)
+        } header: {
+            Text("Never record copies from")
+        } footer: {
+            Text("Password managers that mark their copies as concealed are always skipped.")
+        }
+    }
+
+    private func addExcludedApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK, let url = panel.url,
+              let bundleID = Bundle(url: url)?.bundleIdentifier,
+              !settings.clipboardExcludedApps.contains(bundleID) else { return }
+        settings.clipboardExcludedApps.append(bundleID)
+    }
+
+    private static func displayName(for bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return bundleID
+        }
+        return FileManager.default.displayName(atPath: url.path)
     }
 }
 

@@ -6,10 +6,15 @@ final class ClipboardMonitor {
     var onText: ((String, NSRunningApplication?) -> Void)?
     var onImage: ((Data, NSRunningApplication?) -> Void)?
     var onFiles: (([String], NSRunningApplication?) -> Void)?
+    /// Reports whether macOS is blocking this app from reading the pasteboard.
+    var onAccessDeniedChange: ((Bool) -> Void)?
+    /// Apps whose copies are never recorded.
+    var excludedBundleIDs: Set<String> = []
 
     private var timer: Timer?
     private var lastChangeCount = 0
     private var skipNext = false
+    private var accessDenied = false
 
     func start() {
         lastChangeCount = NSPasteboard.general.changeCount
@@ -43,8 +48,19 @@ final class ClipboardMonitor {
         return types.contains { sensitiveMarkerTypes.contains($0.rawValue) }
     }
 
+    /// macOS 15.4+ lets the user deny pasteboard access per app, and denied reads
+    /// come back empty with no error, so history would stop with no explanation.
+    private func updateAccessState(_ pb: NSPasteboard) {
+        var denied = false
+        if #available(macOS 15.4, *) { denied = pb.accessBehavior == .alwaysDeny }
+        guard denied != accessDenied else { return }
+        accessDenied = denied
+        onAccessDeniedChange?(denied)
+    }
+
     private func poll() {
         let pb = NSPasteboard.general
+        updateAccessState(pb)
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
 
@@ -57,6 +73,7 @@ final class ClipboardMonitor {
         if Self.isSensitive(types: pb.types) { return }
 
         let app = NSWorkspace.shared.frontmostApplication
+        if let id = app?.bundleIdentifier, excludedBundleIDs.contains(id) { return }
 
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL],
@@ -66,11 +83,15 @@ final class ClipboardMonitor {
                   !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             onText?(string, app)
         } else if let data = pb.data(forType: .tiff) ?? pb.data(forType: .png) {
-            onImage?(pngData(from: data) ?? data, app)
+            // Decoding a large image takes long enough to hitch the UI.
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let png = Self.pngData(from: data) ?? data
+                DispatchQueue.main.async { self?.onImage?(png, app) }
+            }
         }
     }
 
-    private func pngData(from data: Data) -> Data? {
+    private static func pngData(from data: Data) -> Data? {
         NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
     }
 }

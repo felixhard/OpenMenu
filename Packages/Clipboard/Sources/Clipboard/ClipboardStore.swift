@@ -6,6 +6,9 @@ import Foundation
 public final class ClipboardStore: ObservableObject {
     @Published public private(set) var items: [ClipboardItem] = []
 
+    /// macOS is blocking pasteboard reads, so nothing new is being captured.
+    @Published public internal(set) var isAccessDenied = false
+
     /// Cap on the number of stored items; lowering it trims immediately.
     public var maxItems = 200 { didSet { trimToLimit() } }
 
@@ -19,14 +22,18 @@ public final class ClipboardStore: ObservableObject {
     private let indexURL: URL
     private var pruneTimer: Timer?
 
-    public init() {
-        let base = (fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                    ?? URL(fileURLWithPath: NSTemporaryDirectory()))
-            .appendingPathComponent("OpenMenu", isDirectory: true)
+    public convenience init() {
+        self.init(directory: (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                              ?? URL(fileURLWithPath: NSTemporaryDirectory()))
+            .appendingPathComponent("OpenMenu", isDirectory: true))
+    }
+
+    init(directory base: URL) {
         dir = base
         blobsDir = base.appendingPathComponent("ClipboardImages", isDirectory: true)
         indexURL = base.appendingPathComponent("clipboard.json")
         try? fm.createDirectory(at: blobsDir, withIntermediateDirectories: true)
+        restrictToOwner()
         load()
         pruneExpired()
         startPruneTimer()
@@ -70,7 +77,9 @@ public final class ClipboardStore: ObservableObject {
 
     func addImage(_ pngData: Data, app: NSRunningApplication?) {
         let fileName = UUID().uuidString + ".png"
-        try? pngData.write(to: blobsDir.appendingPathComponent(fileName))
+        let url = blobsDir.appendingPathComponent(fileName)
+        try? pngData.write(to: url)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         insert(ClipboardItem(id: UUID(), kind: .image, text: nil, imageFileName: fileName,
                              filePaths: nil, appName: app?.localizedName,
                              bundleID: app?.bundleIdentifier, date: Date()))
@@ -150,6 +159,18 @@ public final class ClipboardStore: ObservableObject {
         try? fm.removeItem(at: blobsDir.appendingPathComponent(name))
     }
 
+    /// Clipboard history can hold anything the user copied, so no other account on
+    /// the Mac may read it. Also tightens files written by older versions.
+    private func restrictToOwner() {
+        for directory in [dir, blobsDir] {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        }
+        let blobs = (try? fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil)) ?? []
+        for file in blobs + [indexURL] {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: indexURL),
               let decoded = try? JSONDecoder().decode([ClipboardItem].self, from: data) else { return }
@@ -161,6 +182,7 @@ public final class ClipboardStore: ObservableObject {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: indexURL)
+        try? data.write(to: indexURL, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: indexURL.path)
     }
 }
