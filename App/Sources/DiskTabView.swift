@@ -235,10 +235,10 @@ struct DiskTabView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Largest Items")
+                    Text("What's on This Disk")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white)
-                    Text(analyzer.isAnalyzing ? "Looking through your files…" : "Yours to review. Never removed by OpenMenu.")
+                    Text(analyzer.isAnalyzing ? "Looking through your files…" : "macOS may ask for folder access.")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.45))
                 }
@@ -262,10 +262,94 @@ struct DiskTabView: View {
             .padding(.horizontal, Metric.hPad)
             .padding(.vertical, 11)
 
+            if let breakdown = analyzer.breakdown {
+                breakdownView(breakdown)
+            }
+
+            if !analyzer.largestItems.isEmpty {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Largest Items")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                    Text("Yours to review. OpenMenu never removes these.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+                .padding(.horizontal, Metric.hPad)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+            }
             ForEach(analyzer.largestItems) { item in
                 largeItemRow(item)
             }
         }
+    }
+
+    private func breakdownView(_ breakdown: StorageBreakdown) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            breakdownBar(breakdown)
+                .padding(.bottom, 2)
+            ForEach(Array(breakdown.buckets.enumerated()), id: \.element.id) { index, bucket in
+                breakdownRow(bucket.name, bytes: bucket.bytes, color: bucketColor(index))
+            }
+            breakdownRow("Can't Be Seen", bytes: breakdown.unexplainedBytes, color: LiquidGlass.warning)
+            breakdownRow("Free", bytes: breakdown.freeBytes, color: .white.opacity(0.14))
+            Text(breakdownNote(breakdown))
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, Metric.hPad)
+        .padding(.bottom, 8)
+    }
+
+    private func breakdownBar(_ breakdown: StorageBreakdown) -> some View {
+        let parts = breakdown.buckets.enumerated().map { (Double($1.bytes), bucketColor($0)) }
+            + [(Double(breakdown.unexplainedBytes), LiquidGlass.warning)]
+        let total = max(Double(breakdown.capacityBytes), 1)
+        return GeometryReader { geometry in
+            HStack(spacing: 1) {
+                ForEach(parts.indices, id: \.self) { index in
+                    Rectangle()
+                        .fill(parts[index].1)
+                        .frame(width: geometry.size.width * parts[index].0 / total)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(height: 8)
+        .background(Color.white.opacity(0.14))
+        .clipShape(Capsule())
+    }
+
+    private func breakdownRow(_ name: String, bytes: Int64, color: Color) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(name)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.8))
+            Spacer(minLength: 8)
+            Text(sizeText(bytes))
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.8))
+                .monospacedDigit()
+        }
+    }
+
+    private func bucketColor(_ index: Int) -> Color {
+        LiquidGlass.accent.opacity(1 - Double(index) * 0.17)
+    }
+
+    private func breakdownNote(_ breakdown: StorageBreakdown) -> String {
+        var note = "Can't Be Seen is space in use that OpenMenu can't read: other apps' private data, root-only files and snapshots. macOS shows it as part of System Data."
+        if breakdown.purgeableBytes > 0 {
+            note += " macOS can reclaim \(sizeText(breakdown.purgeableBytes)) on demand."
+        }
+        if breakdown.localSnapshots > 0 {
+            note += breakdown.localSnapshots == 1 ? " There is 1 local snapshot." : " There are \(breakdown.localSnapshots) local snapshots."
+        }
+        return note
     }
 
     private func largeItemRow(_ item: LargeItem) -> some View {

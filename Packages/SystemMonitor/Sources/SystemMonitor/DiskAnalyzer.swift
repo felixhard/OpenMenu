@@ -77,6 +77,7 @@ struct LargeItemCollector {
 public final class DiskAnalyzer: ObservableObject {
 
     @Published public private(set) var largestItems: [LargeItem] = []
+    @Published public private(set) var breakdown: StorageBreakdown?
     @Published public private(set) var isAnalyzing = false
     @Published public private(set) var lastAnalysis: Date?
 
@@ -93,18 +94,47 @@ public final class DiskAnalyzer: ObservableObject {
         let home = home
 
         queue.async { [weak self] in
+            var measured = StorageBreakdown.Measured()
             var collector = LargeItemCollector(root: home.path)
             Self.walk(home, excluding: Self.privateFolders(home: home)) { path, bytes in
                 collector.add(filePath: path, bytes: bytes)
+                measured.home += bytes
             }
+            measured.applications = Self.size(of: ["/Applications"])
+            measured.shared = Self.size(of: ["/Library", "/private", "/opt", "/usr/local"])
+            measured.systemDownloads = Self.size(of: ["/System/Library/AssetsV2"])
             let items = collector.largest(limit: 12)
+            let breakdown = Self.makeBreakdown(measured)
+
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.largestItems = items
+                self.breakdown = breakdown
                 self.lastAnalysis = Date()
                 self.isAnalyzing = false
             }
         }
+    }
+
+    private static func size(of paths: [String]) -> Int64 {
+        var total: Int64 = 0
+        for path in paths {
+            walk(URL(fileURLWithPath: path), excluding: []) { _, bytes in total += bytes }
+        }
+        return total
+    }
+
+    private static func makeBreakdown(_ measured: StorageBreakdown.Measured) -> StorageBreakdown? {
+        guard let layout = APFSLayout.read() else { return nil }
+        let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [
+            .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
+        ])
+        let free = Int64(values?.volumeAvailableCapacity ?? 0)
+        let available = values?.volumeAvailableCapacityForImportantUsage ?? free
+        let snapshots = Shell.run("/usr/bin/tmutil", ["listlocalsnapshots", "/"], timeout: 15)
+            .map { APFSLayout.snapshotCount(tmutilOutput: $0.output) } ?? 0
+        return .make(layout: layout, measured: measured,
+                     purgeableBytes: max(0, available - free), localSnapshots: snapshots)
     }
 
     /// Other apps' private data. Reading it would raise a stream of macOS prompts.
@@ -119,9 +149,10 @@ public final class DiskAnalyzer: ObservableObject {
         return Set(library.map { home.appendingPathComponent("Library/\($0)").path })
     }
 
-    /// Calls `visit` with each regular file's path and allocated size, never following links.
+    /// Calls `visit` with each regular file's path and allocated size, never following
+    /// links or crossing into another mounted volume, such as a simulator disk image.
     static func walk(_ root: URL, excluding excluded: Set<String>, visit: (String, Int64) -> Void) {
-        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey, .isVolumeKey]
         guard let enumerator = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: Array(keys),
             options: [], errorHandler: { _, _ in true }) else { return }
@@ -131,8 +162,12 @@ public final class DiskAnalyzer: ObservableObject {
                 enumerator.skipDescendants()
                 continue
             }
-            guard let values = try? url.resourceValues(forKeys: keys),
-                  values.isRegularFile == true else { continue }
+            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            if values.isVolume == true {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard values.isRegularFile == true else { continue }
             visit(url.path, Int64(values.totalFileAllocatedSize ?? 0))
         }
     }

@@ -308,3 +308,49 @@ private func samples(from start: Double, perMinute: Double, minutes: Int, now: T
     try JSONEncoder().encode(stored).write(to: url)
     #expect(DiskWatch.load(from: url).map(\.free) == [2])
 }
+
+private func plist(_ object: Any) throws -> Data {
+    try PropertyListSerialization.data(fromPropertyList: object, format: .xml, options: 0)
+}
+
+@Test func apfsLayoutReadsTheBootContainerOnly() throws {
+    let list = try plist(["Containers": [
+        ["ContainerReference": "disk1", "CapacityCeiling": 5, "CapacityFree": 4,
+         "Volumes": [["Roles": ["Preboot"], "CapacityInUse": 1]]],
+        ["ContainerReference": "disk3", "CapacityCeiling": 500, "CapacityFree": 100,
+         "Volumes": [["Roles": ["Data"], "CapacityInUse": 350],
+                     ["Roles": ["System"], "CapacityInUse": 30],
+                     ["Roles": ["VM"], "CapacityInUse": 20]]],
+    ]])
+    #expect(APFSLayout.parse(list: list, container: "disk3") == APFSLayout(
+        capacityBytes: 500, freeBytes: 100, dataVolumeBytes: 350, otherVolumesBytes: 50))
+    #expect(APFSLayout.parse(list: list, container: "disk9") == nil)
+    #expect(APFSLayout.containerReference(info: try plist(["APFSContainerReference": "disk3"])) == "disk3")
+}
+
+@Test func breakdownReportsWhatItCouldNotSee() {
+    let layout = APFSLayout(capacityBytes: 500, freeBytes: 100, dataVolumeBytes: 350, otherVolumesBytes: 50)
+    let measured = StorageBreakdown.Measured(home: 150, applications: 20, shared: 10, systemDownloads: 0)
+    let breakdown = StorageBreakdown.make(layout: layout, measured: measured, purgeableBytes: 7, localSnapshots: 2)
+    #expect(breakdown.unexplainedBytes == 170)
+    #expect(!breakdown.buckets.contains { $0.name == "macOS Downloads" })
+    #expect(breakdown.buckets.last?.bytes == 50)
+}
+
+@Test func breakdownNeverReportsNegativeUnexplainedSpace() {
+    // Clones are counted per copy, so a walk can add up to more than the volume holds.
+    let layout = APFSLayout(capacityBytes: 500, freeBytes: 100, dataVolumeBytes: 100, otherVolumesBytes: 0)
+    let breakdown = StorageBreakdown.make(layout: layout, measured: .init(home: 300),
+                                          purgeableBytes: 0, localSnapshots: 0)
+    #expect(breakdown.unexplainedBytes == 0)
+}
+
+@Test func snapshotsAreCounted() {
+    let output = """
+    Snapshots for disk /:
+    com.apple.TimeMachine.2026-11-02-100000.local
+    com.apple.os.update-ABC
+    """
+    #expect(APFSLayout.snapshotCount(tmutilOutput: output) == 2)
+    #expect(APFSLayout.snapshotCount(tmutilOutput: "No snapshots for disk3s1") == 0)
+}

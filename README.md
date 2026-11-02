@@ -20,7 +20,11 @@ apps like [OneMenu](https://coffeebreak.software/one-menu/).
   shortcuts for halves, quadrants, thirds, maximize, and restore, with configurable
   padding between tiles
 - **System Monitor** - per-process CPU, memory, and network with an app-grouped
-  process list; disk usage with a cache/junk cleaner that moves items to the Trash
+  process list
+- **Disk** - a cleaner that labels everything by what it costs to get back and
+  reports what it really freed, a breakdown of what's on the disk including what
+  can't be seen, a largest items list, and a free space history that warns you
+  when the disk runs low or fills up fast
 - **Keyboard Cleaning** - block keyboard input while you wipe the keys
 - **Prevent Sleep** - one toggle to keep the Mac awake
 
