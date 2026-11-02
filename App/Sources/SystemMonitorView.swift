@@ -7,7 +7,7 @@ import OpenMenuCore
 ///
 /// Four tabs (CPU / Memory / Network / Disk). CPU, Memory and Network show a live
 /// history bar-graph, a process search field, and a grouped per-process list. Disk
-/// shows a capacity ring plus a cache/log/trash cleanup scanner.
+/// shows a capacity ring above `DiskTabView`.
 struct SystemMonitorView: View {
     @Binding var tab: MonitorTab
     @ObservedObject var stats: SystemStats
@@ -35,11 +35,7 @@ struct SystemMonitorView: View {
             topCard
 
             if tab == .disk {
-                scanCard
-                    .background(GlassCard(cornerRadius: Metric.cardRadius))
-                cleanupCard
-                    .background(GlassCard(cornerRadius: Metric.cardRadius))
-                Spacer(minLength: 0) // pin the (shorter) disk cards to the top
+                DiskTabView(cleaner: cleaner, confirming: $confirmClean)
             } else {
                 searchCard
                     .background(GlassCard(cornerRadius: Metric.cardRadius))
@@ -357,156 +353,6 @@ struct SystemMonitorView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
         }
-    }
-
-    private var scanCard: some View {
-        HStack(spacing: 9) {
-            if cleaner.isScanning {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.8)
-                Text("Scanning…")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.6))
-            } else {
-                Text(lastScanText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            Spacer(minLength: 8)
-            Button(action: { cleaner.scan() }) {
-                Text(cleaner.lastScan == nil ? "Scan" : "Rescan")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.accentBlue)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.accentBlue.opacity(0.16)))
-            }
-            .buttonStyle(.plain)
-            .disabled(cleaner.isScanning)
-        }
-        .padding(.horizontal, Metric.hPad)
-        .padding(.vertical, 11)
-    }
-
-    private var cleanupCard: some View {
-        VStack(spacing: 0) {
-            ForEach(cleaner.categories) { category in
-                categoryRow(category)
-                if category.id != cleaner.categories.last?.id {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 1)
-                        .padding(.leading, Metric.hPad)
-                }
-            }
-            cleanButton
-        }
-        .padding(.vertical, 6)
-    }
-
-    private func categoryRow(_ category: CleanupCategory) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: category.systemImage)
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.8))
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.08)))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(category.name)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white)
-                Text(categoryDetail(category))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-            Spacer(minLength: 8)
-            Text(sizeText(category.sizeBytes))
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.85))
-                .monospacedDigit()
-            Image(systemName: category.selected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 16))
-                .foregroundStyle(category.selected ? Color.accentBlue : Color.white.opacity(0.3))
-        }
-        .padding(.horizontal, Metric.hPad)
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
-        .onTapGesture { cleaner.toggle(category.id) }
-        .help(category.roots.map(\.path).joined(separator: "\n"))
-    }
-
-    private func categoryDetail(_ category: CleanupCategory) -> String {
-        if cleaner.isScanning { return "Scanning…" }
-        if category.accessDenied { return "Needs Full Disk Access" }
-        return category.deletesPermanently
-            ? "\(category.fileCount) items, emptied permanently"
-            : "\(category.fileCount) items"
-    }
-
-    @ViewBuilder private var cleanButton: some View {
-        if confirmClean {
-            // Inline confirm - kept inside the panel so it doesn't steal key focus
-            // (a popover/sheet would, and the panel auto-closes on focus loss).
-            HStack(spacing: 8) {
-                Button(action: { confirmClean = false }) {
-                    Text("Cancel")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Capsule().fill(Color.white.opacity(0.12)))
-                }
-                .buttonStyle(.plain)
-                Button(action: { confirmClean = false; cleaner.cleanSelected { _ in } }) {
-                    Text(cleaner.selectionDeletesPermanently
-                         ? "Remove \(sizeText(cleaner.totalSelectedBytes))"
-                         : "Trash \(sizeText(cleaner.totalSelectedBytes))")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Capsule().fill(Color(red: 0.9, green: 0.27, blue: 0.27)))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, Metric.hPad)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-        } else {
-            Button(action: { confirmClean = true }) {
-                Text(cleanButtonLabel)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(Capsule().fill(cleanEnabled ? Color.accentBlue : Color.white.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
-            .disabled(!cleanEnabled)
-            .padding(.horizontal, Metric.hPad)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-        }
-    }
-
-    private var cleanEnabled: Bool { !cleaner.isScanning && cleaner.totalSelectedBytes > 0 }
-
-    private var cleanButtonLabel: String {
-        if cleaner.isScanning { return "Calculating…" }
-        let total = cleaner.totalSelectedBytes
-        return total > 0 ? "Clean Up \(sizeText(total))" : "Nothing to clean"
-    }
-
-    private var lastScanText: String {
-        guard let date = cleaner.lastScan else { return "Last scan: never" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return "Last scan: " + formatter.localizedString(for: date, relativeTo: Date())
-    }
-
-    private func sizeText(_ bytes: Int64) -> String {
-        bytes <= 0 ? "-" : MonitorFormat.memoryBytes(UInt64(bytes))
     }
 }
 
