@@ -38,7 +38,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         static let height: CGFloat = 648
     }
 
-    init(stats: SystemStats, settings: AppSettings) {
+    init(stats: SystemStats, settings: AppSettings, diskWatch: DiskWatch) {
         let menuReveal = RevealState()
         let monitorState = MonitorState()
         let processes = ProcessSampler()
@@ -56,7 +56,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         hosting = NSHostingController(rootView: MenuRootView(
             reveal: menuReveal, stats: stats, settings: settings, openMonitor: { _ in }, dismiss: {}))
         monitorHosting = NSHostingController(rootView: MonitorRootView(
-            state: monitorState, stats: stats, processes: processes, cleaner: cleaner, analyzer: analyzer))
+            state: monitorState, stats: stats, processes: processes, cleaner: cleaner, analyzer: analyzer, watch: diskWatch))
 
         super.init()
 
@@ -181,6 +181,15 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - System-monitor detail window
+
+    /// Brings up the Disk tab, for when a disk alert is clicked.
+    func openDiskTab() {
+        if monitorPanel.isVisible {
+            monitorState.tab = .disk
+        } else {
+            openMonitor(.disk)
+        }
+    }
 
     private func openMonitor(_ tab: MonitorTab) {
         hide() // dismiss the menu

@@ -212,3 +212,99 @@ private func makeCache(in home: URL, files: [String]) throws -> CleanupCategory 
     collector.add(filePath: "/h/Big.app/Contents/Resources/huge.bin", bytes: 2_000_000_000)
     #expect(collector.largest(limit: 10).map(\.url.path) == ["/h/Big.app"])
 }
+
+/// One sample a minute for `minutes`, ending at `now`.
+private func samples(from start: Double, perMinute: Double, minutes: Int, now: TimeInterval = 100_000) -> [DiskSample] {
+    (0...minutes).map { minute in
+        DiskSample(time: now - Double((minutes - minute) * 60),
+                   free: Int64(start + perMinute * Double(minute)))
+    }
+}
+
+@Test func thisMorningsDrainWouldHaveAlerted() throws {
+    // 3.7 GB a minute with about 100 GB left, the real numbers that prompted this.
+    let falling = try #require(DiskTrend.falling(samples(from: 137e9, perMinute: -3.7e9, minutes: 10), now: 100_000))
+    #expect(falling.minutesToFull == 28)
+    #expect((3_600_000_000...3_800_000_000).contains(falling.bytesPerMinute))
+}
+
+@Test func bigDownloadOnARoomyDiskDoesNotAlert() {
+    #expect(DiskTrend.falling(samples(from: 500e9, perMinute: -2e9, minutes: 10), now: 100_000) == nil)
+}
+
+@Test func slowLeakDoesNotAlert() {
+    #expect(DiskTrend.falling(samples(from: 8e9, perMinute: -50e6, minutes: 10), now: 100_000) == nil)
+}
+
+@Test func spaceComingBackDoesNotAlert() {
+    #expect(DiskTrend.falling(samples(from: 5e9, perMinute: 20e9, minutes: 10), now: 100_000) == nil)
+}
+
+@Test func oneBigWriteIsNotATrend() {
+    var flat = samples(from: 40e9, perMinute: 0, minutes: 10)
+    flat[10] = DiskSample(time: flat[10].time, free: 20_000_000_000)
+    #expect(DiskTrend.falling(flat, now: 100_000) == nil)
+}
+
+@Test func tooLittleHistoryDoesNotAlert() {
+    #expect(DiskTrend.falling(samples(from: 40e9, perMinute: -5e9, minutes: 3), now: 100_000) == nil)
+}
+
+@Test func sleepGapResetsTheTrend() {
+    // Fell steadily, slept, and only two minutes have passed since waking.
+    let now: TimeInterval = 100_000
+    let before = (0...3).map { DiskSample(time: now - 590 + Double($0 * 60), free: Int64(50e9 - Double($0) * 5e9)) }
+    let after = (0...2).map { DiskSample(time: now - 120 + Double($0 * 60), free: Int64(30e9 - Double($0) * 5e9)) }
+    #expect(DiskTrend.falling(before + after, now: now) == nil)
+}
+
+@Test func lowDiskThreshold() {
+    #expect(DiskTrend.isLow(9_000_000_000))
+    #expect(!DiskTrend.isLow(11_000_000_000))
+}
+
+@Test func gateLimitsRepeatsPerKindButNotAcrossKinds() {
+    var gate = DiskAlertGate()
+    let low = DiskAlert.low(freeBytes: 1)
+    let fast = DiskAlert.fallingFast(bytesPerMinute: 1, minutesToFull: 1, writer: nil)
+    let first = gate.shouldNotify(low, now: 0)
+    let repeated = gate.shouldNotify(.low(freeBytes: 2), now: 60)
+    let otherKind = gate.shouldNotify(fast, now: 60)
+    let afterCooldown = gate.shouldNotify(low, now: DiskAlertGate.cooldown + 1)
+    #expect(first && !repeated && otherKind && afterCooldown)
+}
+
+@Test func writerTrackerNamesTheCauseOnlyWhenItExplainsTheLoss() {
+    var tracker = DiskWriterTracker()
+    tracker.record(counters: [1: (1_000, "Steam"), 2: (5_000, "Notes")], now: 0)
+    tracker.record(counters: [1: (10_001_000, "Steam"), 2: (5_100, "Notes")], now: 60)
+    #expect(tracker.topWriter(explaining: 20_000_000)?.name == "Steam")
+    #expect(tracker.topWriter(explaining: 100_000_000) == nil)
+}
+
+@Test func writerTrackerIgnoresLifetimeTotalsOnFirstPass() {
+    var tracker = DiskWriterTracker()
+    tracker.record(counters: [1: (99_000_000_000, "Old")], now: 0)
+    #expect(tracker.topWriter(explaining: 1) == nil)
+}
+
+@Test func writerNamesUseTheOwningApp() {
+    #expect(DiskWriterTracker.displayName(
+        executablePath: "/Applications/Steam.app/Contents/Frameworks/Steam Helper.app/Contents/MacOS/Steam Helper") == "Steam")
+    #expect(DiskWriterTracker.displayName(executablePath: "/usr/bin/node") == "node")
+}
+
+@Test func alertMessageAdmitsWhenTheCauseIsUnknown() {
+    let alert = DiskAlert.fallingFast(bytesPerMinute: 3_700_000_000, minutesToFull: 12, writer: nil)
+    #expect(alert.message.contains("12 min"))
+    #expect(alert.message.contains("system process"))
+}
+
+@Test func historySurvivesASaveAndDropsOldSamples() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let now = Date().timeIntervalSince1970
+    let stored = [DiskSample(time: now - DiskWatch.retention - 60, free: 1), DiskSample(time: now, free: 2)]
+    try JSONEncoder().encode(stored).write(to: url)
+    #expect(DiskWatch.load(from: url).map(\.free) == [2])
+}

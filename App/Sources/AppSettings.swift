@@ -4,6 +4,7 @@ import ServiceManagement
 import Clipboard
 import WindowManager
 import WindowSwitcher
+import SystemMonitor
 
 /// User-facing settings (menu bar panel toggles + Settings window), persisted
 /// to `UserDefaults`. Each `didSet` pushes the value into the owning feature, so
@@ -13,6 +14,8 @@ final class AppSettings: ObservableObject {
     /// The switcher is owned by `AppDelegate`; set once at launch so the
     /// shortcut/titles settings can reach it.
     weak var switcher: WindowSwitcherController?
+    /// Owned by `AppDelegate`, like the switcher.
+    weak var diskWatch: DiskWatch?
 
     // MARK: Feature toggles (menu bar panel)
 
@@ -57,6 +60,14 @@ final class AppSettings: ObservableObject {
                 // Revert so the toggle reflects reality (e.g. denied by MDM).
                 launchAtLogin = oldValue
             }
+        }
+    }
+
+    /// Records free space and warns when the disk runs low or drains quickly.
+    @Published var diskWarnings: Bool {
+        didSet {
+            persist(diskWarnings, .diskWarnings)
+            applyDiskWarnings()
         }
     }
 
@@ -135,6 +146,7 @@ final class AppSettings: ObservableObject {
         preventSleep = defaults.bool(forKey: Key.preventSleep.rawValue, default: false)
 
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        diskWarnings = defaults.bool(forKey: Key.diskWarnings.rawValue, default: true)
         tileInnerGap = defaults.double(forKey: Key.tileInnerGap.rawValue, default: 8)
         snapTriggerScale = defaults.double(forKey: Key.snapTriggerScale.rawValue, default: 1)
         switcherModifier = WindowSwitcherController.HotKeyModifier(
@@ -153,6 +165,8 @@ final class AppSettings: ObservableObject {
         ClipboardController.shared.setEnabled(clipboard)
         WindowManagerController.shared.setEnabled(windowManager)
 
+        applyDiskWarnings()
+
         SnapGeometry.innerGap = tileInnerGap
         SnapGeometry.setTriggerScale(snapTriggerScale)
         switcher?.hotKeyModifier = switcherModifier
@@ -161,12 +175,17 @@ final class AppSettings: ObservableObject {
         ClipboardController.shared.store.retention = Self.retentionInterval(hours: clipboardRetentionHours)
     }
 
+    private func applyDiskWarnings() {
+        if diskWarnings { diskWatch?.start() } else { diskWatch?.stop() }
+    }
+
     private static func retentionInterval(hours: Double) -> TimeInterval? {
         hours <= 0 ? nil : hours * 60 * 60
     }
 
     private enum Key: String {
         case windowManager, clipboard, keyboardCleaning, preventSleep
+        case diskWarnings
         case tileInnerGap, snapTriggerScale
         case switcherModifier, switcherShowsTitles
         case clipboardMaxItems, clipboardRetentionHours, clipboardExcludedApps

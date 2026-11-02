@@ -36,6 +36,11 @@ private struct GeneralSettingsView: View {
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
             }
             Section {
+                Toggle("Warn when disk space runs low or falls quickly", isOn: $settings.diskWarnings)
+            } footer: {
+                Text("Checks free space once a minute and names the likely cause if it can. Root processes can't be seen, so some alerts can only say it's probably a system process.")
+            }
+            Section {
                 LabeledContent("Version", value: Bundle.main.shortVersion)
                 Text("OpenMenu, an open-source menu bar utility.")
                     .foregroundStyle(.secondary)

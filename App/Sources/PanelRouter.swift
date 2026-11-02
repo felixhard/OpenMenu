@@ -61,9 +61,10 @@ struct MonitorRootView: View {
     @ObservedObject var processes: ProcessSampler
     @ObservedObject var cleaner: DiskCleaner
     @ObservedObject var analyzer: DiskAnalyzer
+    @ObservedObject var watch: DiskWatch
 
     var body: some View {
-        SystemMonitorView(tab: $state.tab, stats: stats, processes: processes, cleaner: cleaner, analyzer: analyzer)
+        SystemMonitorView(tab: $state.tab, stats: stats, processes: processes, cleaner: cleaner, analyzer: analyzer, watch: watch)
             .reveal(state.revealed)
     }
 }

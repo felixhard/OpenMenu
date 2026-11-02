@@ -8,6 +8,7 @@ import OpenMenuCore
 struct DiskTabView: View {
     @ObservedObject var cleaner: DiskCleaner
     @ObservedObject var analyzer: DiskAnalyzer
+    @ObservedObject var watch: DiskWatch
     @Binding var confirming: Bool
 
     private enum Metric {
@@ -19,6 +20,16 @@ struct DiskTabView: View {
         VStack(spacing: 8) {
             ScrollView {
                 VStack(spacing: 8) {
+                    if let alert = watch.alert {
+                        alertCard(alert)
+                            .background(GlassCard(cornerRadius: Metric.cardRadius))
+                    }
+                    if watch.isRunning {
+                        FreeSpaceChart(samples: watch.samples)
+                            .padding(.horizontal, Metric.hPad)
+                            .padding(.vertical, 11)
+                            .background(GlassCard(cornerRadius: Metric.cardRadius))
+                    }
                     if let report = cleaner.lastReport {
                         reportCard(report)
                             .background(GlassCard(cornerRadius: Metric.cardRadius))
@@ -37,6 +48,28 @@ struct DiskTabView: View {
             actionArea
                 .background(GlassCard(cornerRadius: Metric.cardRadius))
         }
+    }
+
+    // MARK: Alert
+
+    private func alertCard(_ alert: DiskAlert) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(LiquidGlass.critical)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(alert.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(alert.message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Metric.hPad)
+        .padding(.vertical, 11)
     }
 
     // MARK: Report
@@ -373,5 +406,77 @@ struct DiskTabView: View {
 
     private func sizeText(_ bytes: Int64) -> String {
         bytes <= 0 ? "-" : MonitorFormat.memoryBytes(UInt64(bytes))
+    }
+}
+
+// MARK: - Free space history
+
+/// Free space over the last day, so a sudden drain is visible at a glance. The line
+/// breaks where there are no samples, which usually means the Mac was asleep.
+private struct FreeSpaceChart: View {
+    let samples: [DiskSample]
+
+    private static let span: TimeInterval = 24 * 60 * 60
+    private static let breakAfter: TimeInterval = 5 * 60
+    private static let maxPoints = 300
+
+    var body: some View {
+        let now = Date().timeIntervalSince1970
+        let visible = thinned(samples.filter { $0.time >= now - Self.span })
+        let peak = max(visible.map(\.free).max() ?? 0, 1)
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Free Space, Last 24 Hours")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                Spacer(minLength: 8)
+                Text(MonitorFormat.axisBytes(Double(peak)))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .monospacedDigit()
+            }
+            if visible.count < 2 {
+                Text("Collecting data. Check back in a few minutes.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            } else {
+                Canvas { context, size in
+                    draw(visible, peak: peak, now: now, in: &context, size: size)
+                }
+                .frame(height: 54)
+            }
+        }
+    }
+
+    private func thinned(_ samples: [DiskSample]) -> [DiskSample] {
+        let step = max(1, samples.count / Self.maxPoints)
+        return stride(from: 0, to: samples.count, by: step).map { samples[$0] }
+    }
+
+    private func draw(_ samples: [DiskSample], peak: Int64, now: TimeInterval,
+                      in context: inout GraphicsContext, size: CGSize) {
+        var baseline = Path()
+        baseline.move(to: CGPoint(x: 0, y: size.height - 0.5))
+        baseline.addLine(to: CGPoint(x: size.width, y: size.height - 0.5))
+        context.stroke(baseline, with: .color(.white.opacity(0.12)), lineWidth: 1)
+
+        var line = Path()
+        var previous: DiskSample?
+        for sample in samples {
+            let x = size.width * (1 - (now - sample.time) / Self.span)
+            let y = (size.height - 2) * (1 - Double(sample.free) / Double(peak)) + 1
+            let point = CGPoint(x: x, y: y)
+            // Thinning can stretch the spacing, so allow for it before calling a gap.
+            if let previous, sample.time - previous.time <= Self.breakAfter * 3 {
+                line.addLine(to: point)
+            } else {
+                line.move(to: point)
+            }
+            previous = sample
+        }
+        context.stroke(line, with: .color(LiquidGlass.accent),
+                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
     }
 }
