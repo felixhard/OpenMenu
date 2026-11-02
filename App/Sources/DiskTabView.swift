@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import SystemMonitor
 import OpenMenuCore
 
@@ -6,6 +7,7 @@ import OpenMenuCore
 /// last clean. The clean button stays pinned below the scrolling list.
 struct DiskTabView: View {
     @ObservedObject var cleaner: DiskCleaner
+    @ObservedObject var analyzer: DiskAnalyzer
     @Binding var confirming: Bool
 
     private enum Metric {
@@ -24,6 +26,8 @@ struct DiskTabView: View {
                     scanCard
                         .background(GlassCard(cornerRadius: Metric.cardRadius))
                     cleanupCard
+                        .background(GlassCard(cornerRadius: Metric.cardRadius))
+                    largestItemsCard
                         .background(GlassCard(cornerRadius: Metric.cardRadius))
                 }
             }
@@ -186,9 +190,84 @@ struct DiskTabView: View {
     private func categoryDetail(_ category: CleanupCategory) -> String {
         if cleaner.isScanning { return "Scanning…" }
         if category.accessDenied { return "Needs Full Disk Access" }
+        if let detail = category.detail { return detail }
         return category.isAlwaysPermanent
             ? "\(category.fileCount) items, can't be undone"
             : "\(category.fileCount) items"
+    }
+
+    // MARK: Largest items
+
+    private var largestItemsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Largest Items")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                    Text(analyzer.isAnalyzing ? "Looking through your files…" : "Yours to review. Never removed by OpenMenu.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                Spacer(minLength: 8)
+                if analyzer.isAnalyzing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.8)
+                } else {
+                    Button(action: { analyzer.analyze() }) {
+                        Text(analyzer.lastAnalysis == nil ? "Find" : "Refresh")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(LiquidGlass.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(LiquidGlass.accent.opacity(0.16)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Metric.hPad)
+            .padding(.vertical, 11)
+
+            ForEach(analyzer.largestItems) { item in
+                largeItemRow(item)
+            }
+        }
+    }
+
+    private func largeItemRow(_ item: LargeItem) -> some View {
+        Button(action: { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.url.lastPathComponent)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(1)
+                    Text(displayFolder(of: item.url))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.4))
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+                Spacer(minLength: 8)
+                Text(sizeText(item.bytes))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .monospacedDigit()
+                Image(systemName: "arrow.up.forward.square")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+            .padding(.horizontal, Metric.hPad)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Show in Finder")
+    }
+
+    private func displayFolder(of url: URL) -> String {
+        (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 
     // MARK: Clean action

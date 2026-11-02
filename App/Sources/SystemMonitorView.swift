@@ -13,6 +13,7 @@ struct SystemMonitorView: View {
     @ObservedObject var stats: SystemStats
     @ObservedObject var processes: ProcessSampler
     @ObservedObject var cleaner: DiskCleaner
+    @ObservedObject var analyzer: DiskAnalyzer
 
     @State private var search = ""
     @State private var expanded: Set<Int32> = []
@@ -35,7 +36,7 @@ struct SystemMonitorView: View {
             topCard
 
             if tab == .disk {
-                DiskTabView(cleaner: cleaner, confirming: $confirmClean)
+                DiskTabView(cleaner: cleaner, analyzer: analyzer, confirming: $confirmClean)
             } else {
                 searchCard
                     .background(GlassCard(cornerRadius: Metric.cardRadius))

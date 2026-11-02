@@ -29,6 +29,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     private let monitorState: MonitorState
     private let processes: ProcessSampler
     private let cleaner: DiskCleaner
+    private let analyzer: DiskAnalyzer
     private var monitorClickMonitor: Any?
     private var isClosingMonitor = false
 
@@ -42,10 +43,12 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         let monitorState = MonitorState()
         let processes = ProcessSampler()
         let cleaner = DiskCleaner()
+        let analyzer = DiskAnalyzer()
         self.menuReveal = menuReveal
         self.monitorState = monitorState
         self.processes = processes
         self.cleaner = cleaner
+        self.analyzer = analyzer
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         panel = MenuPanel()
@@ -53,7 +56,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         hosting = NSHostingController(rootView: MenuRootView(
             reveal: menuReveal, stats: stats, settings: settings, openMonitor: { _ in }, dismiss: {}))
         monitorHosting = NSHostingController(rootView: MonitorRootView(
-            state: monitorState, stats: stats, processes: processes, cleaner: cleaner))
+            state: monitorState, stats: stats, processes: processes, cleaner: cleaner, analyzer: analyzer))
 
         super.init()
 

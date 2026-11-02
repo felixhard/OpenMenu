@@ -116,3 +116,99 @@ private func makeCache(in home: URL, files: [String]) throws -> CleanupCategory 
     let result = DiskCleaner.measure([root])
     #expect(result.files == 0 && !result.accessDenied)
 }
+
+@Test func simulatorRuntimesParseAndSkipUndeletable() throws {
+    let json = """
+    {"A": {"deletable": true, "identifier": "A", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+           "version": "26.5", "sizeBytes": 8494282293, "lastUsedAt": "2026-05-16T13:16:36Z"},
+     "B": {"deletable": false, "identifier": "B", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-18-0",
+           "version": "18.0", "sizeBytes": 1}}
+    """
+    let runtimes = SimulatorTool.parseRuntimes(Data(json.utf8))
+    #expect(runtimes.count == 1)
+    #expect(runtimes.first?.name == "iOS 26.5 Simulator")
+    #expect(runtimes.first?.sizeBytes == 8_494_282_293)
+    #expect(runtimes.first?.lastUsed != nil)
+}
+
+@Test func simulatorDevicesParse() {
+    let json = """
+    {"devices": {"rt": [{"udid": "1", "state": "Booted", "isAvailable": true},
+                        {"udid": "2", "state": "Shutdown", "isAvailable": false}]}}
+    """
+    let devices = SimulatorTool.parseDevices(Data(json.utf8)).sorted { $0.udid < $1.udid }
+    #expect(devices.map(\.isBooted) == [true, false])
+    #expect(devices.map(\.isAvailable) == [true, false])
+    #expect(devices[0].runtimeIdentifier == "rt")
+}
+
+@Test func dockerReclaimableLeavesOutVolumes() {
+    let output = """
+    {"Type":"Images","Reclaimable":"1.5GB (50%)"}
+    {"Type":"Containers","Reclaimable":"512kB (100%)"}
+    {"Type":"Local Volumes","Reclaimable":"9GB (90%)"}
+    {"Type":"Build Cache","Reclaimable":"0B"}
+    """
+    #expect(DockerTool.reclaimableBytes(dfOutput: output) == 1_500_512_000)
+}
+
+@Test func commandCategoriesAreAlwaysPermanent() {
+    let docker = CleanupCategory(id: "d", name: "D", systemImage: "", risk: .redownload,
+                                 action: .dockerPrune, selected: false)
+    #expect(docker.isAlwaysPermanent)
+    #expect(docker.removal(under: .moveToTrash) == .deleteNow)
+    let modules = CleanupCategory(id: "n", name: "N", systemImage: "", risk: .redownload,
+                                  action: .items, selected: false)
+    #expect(!modules.isAlwaysPermanent)
+    #expect(modules.removal(under: .moveToTrash) == .moveToTrash)
+}
+
+@Test func itemsActionRemovesTheRootItself() throws {
+    let home = try makeHome()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let modules = home.appendingPathComponent("project/node_modules")
+    try FileManager.default.createDirectory(at: modules, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: modules.appendingPathComponent("pkg"))
+    let category = CleanupCategory(id: "n", name: "N", systemImage: "", risk: .redownload,
+                                   action: .items, roots: [modules], selected: true)
+
+    _ = DiskCleaner.clean(category, mode: .deleteNow, home: home,
+                          openFiles: OpenFiles(lsofOutput: "", commandLines: ""))
+
+    #expect(!FileManager.default.fileExists(atPath: modules.path))
+    #expect(FileManager.default.fileExists(atPath: modules.deletingLastPathComponent().path))
+}
+
+@Test func staleProjectsAreFoundAndActiveOnesAreNot() throws {
+    let home = try makeHome()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let fm = FileManager.default
+    let old = Date().addingTimeInterval(-200 * 86_400)
+    for name in ["old", "active"] {
+        let project = home.appendingPathComponent("git/\(name)")
+        try fm.createDirectory(at: project.appendingPathComponent("node_modules/pkg"), withIntermediateDirectories: true)
+        let manifest = project.appendingPathComponent("package.json")
+        try Data("{}".utf8).write(to: manifest)
+        if name == "old" { try fm.setAttributes([.modificationDate: old], ofItemAtPath: manifest.path) }
+    }
+    #expect(NodeModules.stale(in: home).map { $0.deletingLastPathComponent().lastPathComponent } == ["old"])
+}
+
+@Test func largestItemsPreferTheDeepestBigEntry() {
+    var collector = LargeItemCollector(root: "/h")
+    collector.add(filePath: "/h/.npm/_cacache/a", bytes: 400_000_000)
+    collector.add(filePath: "/h/.npm/_cacache/b", bytes: 400_000_000)
+    collector.add(filePath: "/h/.npm/_cacache/c", bytes: 400_000_000)
+    collector.add(filePath: "/h/.npm/small", bytes: 1_000)
+    collector.add(filePath: "/h/movie.mov", bytes: 700_000_000)
+    collector.add(filePath: "/h/tiny", bytes: 10)
+    let items = collector.largest(limit: 10)
+    #expect(items.map(\.url.path) == ["/h/.npm/_cacache", "/h/movie.mov"])
+    #expect(items[0].bytes == 1_200_000_000)
+}
+
+@Test func largestItemsTreatAppsAsOneItem() {
+    var collector = LargeItemCollector(root: "/h")
+    collector.add(filePath: "/h/Big.app/Contents/Resources/huge.bin", bytes: 2_000_000_000)
+    #expect(collector.largest(limit: 10).map(\.url.path) == ["/h/Big.app"])
+}

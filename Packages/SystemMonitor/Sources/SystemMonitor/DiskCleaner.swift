@@ -19,8 +19,16 @@ public enum CleanupRisk: Int, CaseIterable, Identifiable {
 public enum CleanupAction: Equatable {
     /// Removes the contents of each root, keeping the roots.
     case contents
+    /// Removes each root itself.
+    case items
     /// Empties the Trash in place. Permanent by definition.
     case emptyTrash
+    /// Deletes one simulator runtime through `simctl`.
+    case simulatorRuntime(identifier: String, runtime: String)
+    /// Wipes the apps and data on every simulator through `simctl`.
+    case simulatorData
+    /// Removes unused images, stopped containers and build cache through `docker`.
+    case dockerPrune
 }
 
 /// Where removed files go.
@@ -41,6 +49,8 @@ public struct CleanupCategory: Identifiable, Equatable {
     public var roots: [URL] = []
     public var sizeBytes: Int64 = 0
     public var fileCount = 0
+    /// Replaces the file count under the name, for rows that aren't sized by files.
+    public var detail: String?
     public var selected: Bool
     /// A root exists but macOS refused to list it, so the size above is incomplete.
     public var accessDenied = false
@@ -49,13 +59,13 @@ public struct CleanupCategory: Identifiable, Equatable {
     /// Trash, and the Trash itself can only be emptied.
     public func removal(under mode: CleanMode) -> CleanMode {
         switch action {
-        case .emptyTrash: return .deleteNow
-        case .contents:   return risk == .yourData ? .moveToTrash : mode
+        case .contents, .items: return risk == .yourData ? .moveToTrash : mode
+        default:                return .deleteNow
         }
     }
 
     /// Removal can't be undone no matter which mode is picked.
-    public var isAlwaysPermanent: Bool { action != .contents }
+    public var isAlwaysPermanent: Bool { action != .contents && action != .items }
 }
 
 /// What a clean of the current selection would do, for the confirmation step.
@@ -132,6 +142,17 @@ public final class DiskCleaner: ObservableObject {
                                     path("Library/Developer/Xcode/iOS DeviceSupport"),
                                     path("Library/Developer/CoreSimulator/Caches")],
                             selected: true),
+            CleanupCategory(id: "packages", name: "Package Manager Caches", systemImage: "cube.fill",
+                            risk: .rebuilds,
+                            roots: [path(".npm/_cacache"), path(".npm/_logs"), path(".npm/_npx"),
+                                    path("Library/pnpm/store"), path(".bun/install/cache"),
+                                    path(".gradle/caches"), path(".cargo/registry/cache")],
+                            selected: true),
+            CleanupCategory(id: "models", name: "AI Models", systemImage: "brain",
+                            risk: .yourData,
+                            roots: [path(".ollama/models"), path(".lmstudio/models"),
+                                    path(".cache/huggingface/hub")],
+                            selected: false),
             // Archives hold the dSYMs of shipped builds, which can't be regenerated.
             CleanupCategory(id: "archives", name: "Xcode Archives", systemImage: "archivebox.fill",
                             risk: .yourData, roots: [path("Library/Developer/Xcode/Archives")],
@@ -192,19 +213,26 @@ public final class DiskCleaner: ObservableObject {
         }
     }
 
+    private static let alwaysListed: Set<String> = ["caches", "logs", "trash"]
+
     /// Fresh sizes for the categories, keeping the user's selection.
-    private static func measured(_ current: [CleanupCategory], home: URL) -> [CleanupCategory] {
-        var result = standardCategories(home: home)
+    static func measured(_ current: [CleanupCategory], home: URL) -> [CleanupCategory] {
+        var result = standardCategories(home: home) + CleanupSources.discover(home: home)
         for index in result.indices {
             if let previous = current.first(where: { $0.id == result[index].id }) {
                 result[index].selected = previous.selected
             }
+            guard !result[index].roots.isEmpty else { continue } // sized by its own tool
             let m = measure(result[index].roots)
             result[index].sizeBytes = m.bytes
             result[index].fileCount = m.files
             result[index].accessDenied = m.accessDenied
         }
-        return result
+        // Tools this Mac doesn't use shouldn't take up rows.
+        return result.filter { category in
+            alwaysListed.contains(category.id) || category.sizeBytes > 0
+                || category.accessDenied || category.detail != nil
+        }
     }
 
     /// Removes the selected categories, then publishes a report of what really happened.
@@ -260,13 +288,26 @@ public final class DiskCleaner: ObservableObject {
     /// Removes one category, skipping what's in use and anything the safety check refuses.
     static func clean(_ category: CleanupCategory, mode: CleanMode, home: URL,
                       openFiles: OpenFiles) -> CategoryResult {
+        switch category.action {
+        case .simulatorRuntime(let identifier, let runtime):
+            return SimulatorTool.locate()?.deleteRuntime(identifier: identifier, runtime: runtime)
+                ?? CategoryResult(failed: 1)
+        case .simulatorData:
+            return SimulatorTool.locate()?.eraseData() ?? CategoryResult(failed: 1)
+        case .dockerPrune:
+            return DockerTool.locate()?.prune() ?? CategoryResult(failed: 1)
+        case .contents, .items, .emptyTrash:
+            break
+        }
+
         var result = CategoryResult()
         let fm = FileManager.default
         let destination = category.removal(under: mode)
 
         for root in category.roots {
-            guard let items = try? fm.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: nil) else { continue }
+            let items = category.action == .items
+                ? [root]
+                : (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             for item in items {
                 guard CleanupSafety.allows(item, home: home) else {
                     result.failed += 1
