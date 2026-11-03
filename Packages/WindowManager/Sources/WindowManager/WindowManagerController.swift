@@ -38,12 +38,19 @@ public final class WindowManagerController {
         }
     }
 
-    /// Whether macOS's own drag-to-edge tiling is on, which fights with ours: both
-    /// react to the same drag. The default for both keys is on.
-    public static var isNativeTilingEnabled: Bool {
+    /// The macOS tiling options that are on, named as in Desktop & Dock. They fight
+    /// with ours because both react to the same drag. Both default to on, so a key
+    /// that was never written counts as on.
+    public static var enabledNativeTilingOptions: [String] {
         let domain = "com.apple.WindowManager" as CFString
-        return ["EnableTilingByEdgeDrag", "EnableTopTilingByEdgeDrag"].contains { key in
-            (CFPreferencesCopyAppValue(key as CFString, domain) as? Bool) ?? true
+        // Re-read from disk: the user changes these in System Settings while we run.
+        CFPreferencesAppSynchronize(domain)
+        let options = [
+            ("EnableTilingByEdgeDrag", "Drag windows to screen edges to tile"),
+            ("EnableTopTilingByEdgeDrag", "Drag windows to menu bar to fill screen"),
+        ]
+        return options.compactMap { key, name in
+            ((CFPreferencesCopyAppValue(key as CFString, domain) as? Bool) ?? true) ? name : nil
         }
     }
 

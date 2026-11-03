@@ -54,18 +54,18 @@ private struct GeneralSettingsView: View {
 
 private struct WindowManagerSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
-    @State private var nativeTilingEnabled = WindowManagerController.isNativeTilingEnabled
+    @State private var nativeTilingOptions = WindowManagerController.enabledNativeTilingOptions
 
     var body: some View {
         Form {
             Section {
                 Toggle("Enable window snapping and shortcuts", isOn: $settings.windowManager)
-                if settings.windowManager && nativeTilingEnabled {
+                if settings.windowManager && !nativeTilingOptions.isEmpty {
                     LabeledContent {
                         Button("Open Settings", action: openDesktopSettings)
                     } label: {
                         Label("macOS tiling is also on", systemImage: "exclamationmark.triangle.fill")
-                        Text("Both react to the same drag. Turn off the \"Drag windows to…\" options under Windows in Desktop & Dock.")
+                        Text("Both react to the same drag. Under Windows in Desktop & Dock, turn off \(nativeTilingOptionList).")
                     }
                 }
             }
@@ -100,10 +100,18 @@ private struct WindowManagerSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        // Pick up the change when the user comes back from System Settings.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            nativeTilingEnabled = WindowManagerController.isNativeTilingEnabled
+        // Follow changes made in System Settings while this window is open. Nothing
+        // announces them, so check every couple of seconds.
+        .task {
+            while !Task.isCancelled {
+                nativeTilingOptions = WindowManagerController.enabledNativeTilingOptions
+                try? await Task.sleep(for: .seconds(2))
+            }
         }
+    }
+
+    private var nativeTilingOptionList: String {
+        nativeTilingOptions.map { "\"\($0)\"" }.joined(separator: " and ")
     }
 
     private func openDesktopSettings() {
