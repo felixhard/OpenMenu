@@ -7,12 +7,20 @@ apps like [OneMenu](https://coffeebreak.software/one-menu/).
 
 ## Install OpenMenu
 
-For Apple silicon and Intel Macs running macOS 15 (Sequoia) or later.
+### Download and install
 
-1. [Download OpenMenu.dmg](https://github.com/felixhard/OpenMenu/releases/latest/download/OpenMenu.dmg).
-2. Open the disk image, drag **OpenMenu** onto **Applications**, then eject the disk image.
-3. Launch **OpenMenu** from Applications. This release is ad-hoc signed and has not been notarized by Apple. If macOS blocks the first launch, follow [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac).
-4. In the welcome window, choose **Get Started → Grant**. Enable **OpenMenu** under **System Settings → Privacy & Security → Accessibility**, then finish setup. Hold **⌘ Tab** and click a window to switch to it.
+You’ll need an Apple silicon or Intel Mac running macOS 15 (Sequoia) or later.
+
+1. [Download OpenMenu.dmg](https://github.com/felixhard/OpenMenu/releases/latest/download/OpenMenu.dmg). You can also find the disk image under **Assets** on the [latest release page](https://github.com/felixhard/OpenMenu/releases/latest).
+2. In Finder, double-click **OpenMenu.dmg**, then drag **OpenMenu** onto **Applications**. Once the copy finishes, eject the disk image.
+3. Open **Finder → Applications** and double-click **OpenMenu**. The download is Developer ID signed and notarized by Apple.
+
+### Finish first-time setup
+
+1. In the welcome window, click **Get Started**, then **Grant**. Accessibility lets OpenMenu switch and move windows and block keystrokes during keyboard cleaning.
+2. In **System Settings → Privacy & Security → Accessibility**, turn on **OpenMenu**. If the list didn’t open, click **Open Settings** in the welcome window.
+3. Return to OpenMenu. When Accessibility reads **Granted**, click **Continue**, then **Start Using OpenMenu**.
+4. Click the OpenMenu icon in the menu bar. If the panel shows CPU, memory, and disk usage, the app is running. To have it start automatically when you sign in, enable launch at login in OpenMenu’s settings.
 
 ## Features
 
