@@ -27,10 +27,16 @@ enum SwitcherLayout {
 struct SwitcherView: View {
     @ObservedObject var model: WindowSwitcherController
 
+    @State private var hoveredWindow: CGWindowID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         list
             .padding(SwitcherLayout.padding)
             .frame(width: SwitcherLayout.width)
+            .onChange(of: model.isActive) {
+                hoveredWindow = nil
+            }
             .environment(\.colorScheme, .dark)
     }
 
@@ -39,8 +45,22 @@ struct SwitcherView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: SwitcherLayout.rowSpacing) {
                     ForEach(Array(model.windows.enumerated()), id: \.element.id) { index, window in
-                        row(window, selected: index == model.selectedIndex)
-                            .id(index)
+                        Button {
+                            model.choose(window)
+                        } label: {
+                            row(window, selected: index == model.selectedIndex)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .allowsWindowActivationEvents()
+                        .onHover { inside in
+                            if inside {
+                                hoveredWindow = window.id
+                            } else if hoveredWindow == window.id {
+                                hoveredWindow = nil
+                            }
+                        }
+                        .id(index)
                     }
                 }
             }
@@ -75,7 +95,8 @@ struct SwitcherView: View {
         .padding(.horizontal, 14)
         .frame(height: SwitcherLayout.rowHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(rowBackground(selected: selected))
+        .background(rowBackground(selected: selected, hovered: hoveredWindow == window.id))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredWindow == window.id)
     }
 
     @ViewBuilder
@@ -94,12 +115,13 @@ struct SwitcherView: View {
         }
     }
 
-    private func rowBackground(selected: Bool) -> some View {
+    private func rowBackground(selected: Bool, hovered: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: SwitcherLayout.radius, style: .continuous)
         return ZStack {
             shape.fill(.ultraThinMaterial)
             shape.fill(selected ? LiquidGlass.accent.opacity(0.38)
                                 : LiquidGlass.cardFill)
+            shape.fill(.white.opacity(hovered ? 0.09 : 0))
             // Uniform hairline edge on every card.
             shape.strokeBorder(LiquidGlass.borderColor, lineWidth: 1.5)
             // Accent stroke on top for the current selection.

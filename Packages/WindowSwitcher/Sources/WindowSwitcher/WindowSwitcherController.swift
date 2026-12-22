@@ -157,7 +157,15 @@ public final class WindowSwitcherController: ObservableObject {
         selectedIndex = ((selectedIndex + delta) % count + count) % count
     }
 
+    func choose(_ window: WindowInfo) {
+        guard isActive, let index = windows.firstIndex(where: { $0.id == window.id }) else { return }
+        keyHandler.withLock { $0.endSession() }
+        selectedIndex = index
+        commit()
+    }
+
     private func commit() {
+        guard isActive else { return }
         if isLoading {
             pendingCommit = true
             return

@@ -10,6 +10,7 @@ final class SwitcherPanel: NSPanel {
             backing: .buffered,
             defer: true
         )
+        acceptsMouseMovedEvents = true
         isFloatingPanel = true
         level = .modalPanel
         isOpaque = false

@@ -18,6 +18,10 @@ struct SwitcherKeyHandler {
     var modifier: CGEventFlags? = .maskCommand
     private(set) var isActive = false
 
+    mutating func endSession() {
+        isActive = false
+    }
+
     /// Returns the action to perform, and whether to swallow the event.
     mutating func handle(type: CGEventType, keyCode: Int64, flags: CGEventFlags) -> (action: Action?, swallow: Bool) {
         guard let modifier else {
