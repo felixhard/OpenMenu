@@ -5,8 +5,14 @@ history, system monitoring, window snapping, and small quality-of-life tools -
 in one lightweight app. Free and MIT-licensed, inspired by the feature set of
 apps like [OneMenu](https://coffeebreak.software/one-menu/).
 
-> **Status:** pre-release, under active development.
-> See [`PLAN.md`](PLAN.md) for the roadmap and architecture notes.
+## Install OpenMenu
+
+For Apple silicon and Intel Macs running macOS 15 (Sequoia) or later.
+
+1. [Download OpenMenu.dmg](https://github.com/felixhard/OpenMenu/releases/latest/download/OpenMenu.dmg).
+2. Open the disk image, drag **OpenMenu** onto **Applications**, then eject the disk image.
+3. Launch **OpenMenu** from Applications. This release is ad-hoc signed and has not been notarized by Apple. If macOS blocks the first launch, follow [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac).
+4. In the welcome window, choose **Get Started → Grant**. Enable **OpenMenu** under **System Settings → Privacy & Security → Accessibility**, then finish setup. Hold **⌘ Tab** and click a window to switch to it.
 
 ## Features
 
